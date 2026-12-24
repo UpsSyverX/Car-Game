@@ -11,7 +11,7 @@ const root = fileURLToPath(new URL('../dist/', import.meta.url)), port = Number(
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' };
 const http = createServer(async (req, res) => {
   const path = normalize(decodeURIComponent(new URL(req.url, 'http://x').pathname)).replace(/^([/\\]|\.\.[/\\])+/, '') || 'index.html';
-  try { const body = await readFile(join(root, path)); res.writeHead(200, { 'content-type': types[extname(path)] ?? 'application/octet-stream' }).end(body); }
+  try { let body = await readFile(join(root, path)); if (path === 'index.html') body = String(body).replace('<head>', '<head><meta name="relay" content="1" />'); res.writeHead(200, { 'content-type': types[extname(path)] ?? 'application/octet-stream' }).end(body); }
   catch { res.writeHead(404).end('Not found'); }
 });
 

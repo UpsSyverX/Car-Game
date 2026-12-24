@@ -113,7 +113,7 @@ export class Game {
       lab: () => this.lab.toggle(), demo: () => this.startDemo(), mute: () => this.audio.toggleMute(), quality: setQuality,
       stick: (m) => { store.set('stick', m); setStick(m); },
       rules: (r) => this.setRules(r), look: (v) => this.setLook(v), view: (p) => this.view(p),
-      createGroup: () => void this.enterGroup(newCode()), joinGroup: (c) => void this.enterGroup(cleanCode(c)), leaveGroup: () => this.leaveGroup(),
+      createGroup: () => void this.enterGroup(newCode(), true), joinGroup: (c) => void this.enterGroup(cleanCode(c)), leaveGroup: () => this.leaveGroup(),
       startGroup: () => { this.goFullscreen(); this.group?.call(); }, backToGroup: () => this.backToGroup(),
     }, this.audio.muted);
     const setStick = (m: StickMode) => { this.input.touch.mode = m; this.app.classList.toggle('round', m === 'round'); this.screens.setStick(m); };
@@ -245,17 +245,19 @@ export class Game {
     });
   }
   private joining = false;
-  private async enterGroup(code: string) {
+  /** Joined with a code, but nobody was there. */
+  private alone = false;
+  private async enterGroup(code: string, fresh = false) {
     if (!code || this.joining || this.group) return;
     this.joining = true;
     this.panel = 'friends';
-    this.screens.drawFriends({ busy: 'Connecting' });
+    this.screens.drawFriends({ busy: fresh ? 'Opening the group' : 'Looking for your friends. This can take a few seconds.' });
     try {
       const net = this.net ?? (await openNet());
       if (!net) { this.screens.drawFriends({ problem: NO_NET }); return; }
-      const g = await Group.join(net, code, { ...this.rules }, { ...this.look, name: this.look.name || 'Driver' });
+      const g = await Group.join(net, code, { ...this.rules }, { ...this.look, name: this.look.name || 'Driver' }, fresh);
       this.group = g;
-      if (g.myLook.flag !== this.look.flag) { this.screens.setLook({ ...this.look, flag: g.myLook.flag }); this.setLook({ ...this.look, flag: g.myLook.flag }); }
+this.alone = !fresh && g.players.length < 2;
       g.onChange = () => this.onGroup();
       location.hash = 'room-' + code;
       this.screens.setShared(true);
@@ -265,11 +267,13 @@ export class Game {
   private drawGroup() {
     const g = this.group!, base = document.querySelector<HTMLMetaElement>('meta[name="share-url"]')?.content;
     this.screens.setRules(g.rules);
-    this.screens.drawGroup(g, `${base || location.href.split('#')[0]}#room-${g.code}`);
+    this.screens.drawGroup(g, `${base || location.href.split('#')[0]}#room-${g.code}`, this.alone);
   }
   private onGroup() {
     const g = this.group;
     if (!g) return;
+    if (g.players.length > 1) this.alone = false;
+    if (g.myLook.flag !== this.look.flag && this.mode === 'menu') { const l = { ...this.look, flag: g.myLook.flag }; this.screens.setLook(l); this.setLook(l); }
     if (g.lost) { const racing = this.mode !== 'menu'; this.leaveGroup(); if (!racing) this.screens.drawFriends({ problem: 'The connection to the group was lost.' }); return; }
     const call = g.race;
     if (call && call.id !== this.raceId && call.grid.includes(g.me?.id ?? '')) { this.raceId = call.id; void this.toGrid(call.id); }
@@ -628,4 +632,4 @@ export class Game {
 const TAG = new Vector3();
 /** Where cars of people who left are kept. */
 const PARKED = { x: 0, y: -400, z: 0, yaw: 0, pitch: 0, roll: 0, vx: 0, vy: 0, vz: 0, steer: 0, boost: false, drift: false, brake: false, gas: false, nitro: 0, dist: -1e5 };
-const NO_NET = 'Other players cannot be reached from here. You need to be signed in and invited to this page; after that, reload and try again.';
+const NO_NET = 'Other players cannot be reached from here. Inside Claude you must be signed in and invited to this page. Otherwise open the game in a normal browser.';

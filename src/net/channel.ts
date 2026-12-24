@@ -12,6 +12,8 @@ export interface Channel {
 export interface Net {
   /** The room every visitor shares, used to list open groups. */
   readonly lobby: Channel;
+  /** How long, in ms, the others may take to show up after joining. */
+  readonly patience: number;
   join(name: string): Promise<Channel>;
 }
 
@@ -90,8 +92,12 @@ async function connect(): Promise<Net | null> {
     // The first answer takes a moment; without one this viewer is not let in.
     for (let i = 0; i < 40 && !(room.connected?.() ?? true); i++) await new Promise((r) => setTimeout(r, 200));
     if (!(room.connected?.() ?? true)) return null;
-    return { lobby: overRoom('lobby', room), join: async (name) => overRoom(name, await room.join!(name)) };
+    return { patience: 4000, lobby: overRoom('lobby', room), join: async (name) => overRoom(name, await room.join!(name)) };
   }
-  const relay = await Relay.open();
-  return relay && { lobby: relay.channel('lobby'), join: async (name) => relay.channel(name) };
+  // Pages from server/serve.mjs say that a relay is there. Everywhere else browsers connect directly.
+  if (document.querySelector('meta[name="relay"]')) {
+    const relay = await Relay.open();
+    return relay && { patience: 3000, lobby: relay.channel('lobby'), join: async (name) => relay.channel(name) };
+  }
+  return (await import('./p2p')).p2pNet();
 }

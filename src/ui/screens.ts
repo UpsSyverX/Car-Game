@@ -184,9 +184,9 @@ export class Screens {
     if (focus) code.focus();
   }
   /** In a group. */
-  drawGroup(g: Group, link: string) {
+  drawGroup(g: Group, link: string, alone = false) {
     // Racing friends report many times a second; redraw only for what is on this page.
-    const sign = JSON.stringify([g.code, g.rules, g.race?.id, g.players.map((p) => [p.id, p.name, p.flag, p.inRace])]);
+    const sign = JSON.stringify([alone, g.code, g.rules, g.race?.id, g.players.map((p) => [p.id, p.name, p.flag, p.inRace])]);
     if (sign === this.drawn) return;
     this.drawn = sign;
     const leads = g.leads, running = !!g.race, start = el<'button'>('button.btn.main', { type: 'button', onclick: () => this.on.startGroup() }, 'Start race');
@@ -201,6 +201,7 @@ export class Screens {
     this.friendsBody.replaceChildren(
       el('div.row.tight', {}, shown, copy),
       el('p', {}, 'Code ', el('b.code', {}, g.code), '. Friends open the link, or type the code under Play with friends.'),
+      ...(alone ? [el('p.note', { role: 'status' }, 'Nobody else is here yet. Check the code and that your friend has the group open. If you still do not meet, one of you should switch between Wi-Fi and mobile data: some networks block direct connections.')] : []),
       el('ul.players', {}, ...g.players.map((p, i) => { const dot = el('i'); dot.style.background = css(FLAGS[p.flag].color); return el('li', {}, dot, p.name + (p.me ? ' (you)' : ''), el('span', {}, i === 0 ? 'leads' : running && p.inRace === g.race?.id ? 'racing' : '')); })),
       el('div.row', {}, ...(leads ? [start] : [el('p.note', { role: 'status' }, running ? 'A race is on. You join the next one.' : `${g.leader?.name ?? 'The leader'} chooses the settings and starts the race.`)]), el('button.btn', { type: 'button', onclick: () => this.on.leaveGroup() }, 'Leave group')),
       this.groupName, field('Your flag', this.groupFlags.root), field('Track', this.groupCards.root), ...this.groupRules.nodes);

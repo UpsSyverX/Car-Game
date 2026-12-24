@@ -48,15 +48,14 @@ export class Group {
     ch.onLost(() => { this.lost = true; this.onChange(); });
   }
 
-  static async join(net: Net, code: string, rules: Rules, look: { name: string; paint: number; flag: number }): Promise<Group> {
+  static async join(net: Net, code: string, rules: Rules, look: { name: string; paint: number; flag: number }, fresh: boolean): Promise<Group> {
     const g = new Group(code, await net.join('race-' + code), net.lobby, rules, look);
-    // Listen first: whoever is already here joined earlier, whatever our clock says.
-    await new Promise((r) => setTimeout(r, 1300));
-    const before = g.ch.members().filter((m) => !m.me).map((m) => num(m.data.t, 0, 1e14));
-    g.since = Math.max(Date.now(), ...before.map((t) => t + 1));
-    // Two people with the same flag are hard to tell apart.
-    const taken = g.ch.members().filter((m) => !m.me).map((m) => m.data.f);
-    if (taken.includes(g.look.flag)) g.look = { ...g.look, flag: FLAGS.findIndex((_, i) => !taken.includes(i)) };
+    // Listen first: whoever is already here joined earlier, whatever our clock says. After that nobody may
+    // have been found yet; the group opens all the same and players still meet later.
+    const here = () => g.ch.members().filter((m) => !m.me && typeof m.data.t === 'number');
+    for (const end = Date.now() + (fresh ? 0 : net.patience); Date.now() < end && !here().length; ) await new Promise((r) => setTimeout(r, 100));
+    if (here().length) await new Promise((r) => setTimeout(r, 400));
+    g.since = Math.max(Date.now(), ...here().map((m) => num(m.data.t, 0, 1e14) + 1));
     g.setLook(g.look);
     g.read();
     return g;
@@ -95,6 +94,12 @@ export class Group {
     }
     list.sort((a, b) => a.since - b.since || (a.id < b.id ? -1 : 1));
     this.players = list;
+    // Two people with the same flag are hard to tell apart: the later one gets another.
+    const mine = list.findIndex((p) => p.me);
+    if (mine > 0 && !this.race && list.slice(0, mine).some((p) => p.flag === this.look.flag)) {
+      const free = FLAGS.findIndex((_, i) => !list.some((p) => !p.me && p.flag === i));
+      if (free >= 0) { list[mine].flag = free; this.setLook({ ...this.look, flag: free }); }
+    }
     const top = list[0], data = top && this.ch.members().find((m: Member) => m.id === top.id)?.data;
     if (top && !top.me && data) {
       if (data.cfg) this.rules = safeRules(data.cfg);

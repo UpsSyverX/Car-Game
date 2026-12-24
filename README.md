@@ -17,6 +17,12 @@ Then open the address Vite prints (normally http://localhost:5173).
 
 `npm run build` writes a static site to `dist/`; `npm run preview` serves it.
 
+## Put it online
+
+The finished game is in `docs/`, ready for GitHub Pages: in the repository open **Settings, Pages**, choose **Deploy from a branch**, then this branch and the folder **/docs**, and save. A minute later it runs at `https://<user>.github.io/<repository>/`.
+
+After changing the code, `npm run site` refreshes `docs/`.
+
 ## Controls
 
 | | Keyboard | Gamepad | Touch |
@@ -57,10 +63,14 @@ Laps, top speed and the number of computer rivals can be set for every race. In 
 
 **Play with friends** opens a group. Send the link, or read out the five-letter code. The player who has been in the group longest leads it: they pick the track, laps, top speed and rivals, and start the race. If they leave, the next one takes over, also in the middle of a race. Up to eight cars start.
 
-There are two ways to connect, and the game picks the one that is there:
+Nobody needs an account. The browsers connect directly to each other over WebRTC. Public Nostr relays only introduce them, encrypted with the group code; the game's own messages do not pass through them. As with every direct connection, the players in a group can see each other's IP addresses. Groups are not listed anywhere: only the link or the code leads to one. If two players cannot reach each other, a third one passes their messages on. Two players alone on very strict networks may not connect; switching between Wi-Fi and mobile data usually helps.
 
-- **As a Claude artifact:** through the page's `room` capability. Players must be signed in to Claude and invited to the artifact by its owner. A public link alone is not enough.
-- **On your own computer or server:** `npm run build`, then `npm run play`, and open `http://<address>:8080` on every device. `server/serve.mjs` serves the game and passes messages on.
+The game picks another way where one is available:
+
+- **Inside a Claude artifact** it uses the page's `room` capability. Players must be signed in and invited there.
+- **From your own server:** `npm run build`, then `npm run play`, and open `http://<address>:8080` on every device. `server/serve.mjs` serves the game and passes messages on, so direct connections are not needed.
+
+Players only meet if they open the game at the same address.
 
 Each machine drives its own car and keeps its own time; the leader's machine also drives the computer cars. Nobody checks the times that others report, so this is for playing with people you trust. The code is in `src/net/`.
 
@@ -127,6 +137,6 @@ These need [Playwright](https://playwright.dev), which is not a dependency of th
 | `node tools/play.cjs <dir>` | Plays a full race with real key events, from the menu to the results and restart |
 | `node tools/shot.cjs <dir> <scenes> <techniques> <preset>` | Repeatable screenshots |
 | `PORT=5173 node tools/ui.cjs <dir>` | Checks the Lab, demo mode, gamepad, touch and presets against a running dev server |
-| `node tools/multi.cjs <dir>` | A group race between three browsers over the relay |
+| `node tools/multi.cjs <dir> <relay, p2p or p2p-blocked>` | A group race between three browsers over the relay, directly, or with two of them cut off from each other |
 | `node tools/fps.cjs` | Frame rate of each preset |
 | `PORT=5173 node tools/cost.cjs <preset>` | Drawing cost on a phone-sized screen, to compare two versions of the code |
