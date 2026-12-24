@@ -79,6 +79,7 @@ export function surface(kind: Kind, opt: SurfaceOptions = {}): MeshStandardMater
       .replace('#include <map_fragment>', `
         vec3 sPos = vSPos, sNor = normalize(vSNor), base = vec3(1.0);
         float metal = 0.0, rough = 0.9, rust = 0.0, glow = 0.0, cavity = 1.0;
+        float rustMask = 0.0, dirt = 0.0, wetness = 0.0, rutMask = 0.0, sandTop = 0.0; // written by noise, read by later slots
         float viewDist = length(vViewPosition);
         ${opt.discardIf ? `if (${opt.discardIf}) discard;` : ''}
         ${FLAT[kind]}

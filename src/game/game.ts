@@ -5,6 +5,7 @@ import { AutoQuality, PRESETS, type Preset, type QualityMode } from '../core/qua
 import { Effects } from '../fx/effects';
 import { Flames } from '../fx/flames';
 import { Pipeline, type Wipe } from '../gfx/pipeline';
+import { initTechniques } from '../gfx/techniques';
 import { TECHS, techState, U, type TechState } from '../gfx/tech';
 import { Hud } from '../ui/hud';
 import { el } from '../ui/dom';
@@ -65,6 +66,7 @@ export class Game {
   private readonly demoName = el('div.demo-name', { hidden: true });
 
   constructor(readonly renderer: WebGLRenderer, ui: HTMLElement) {
+    initTechniques(renderer);
     this.pipeline = new Pipeline(renderer);
     for (const v of this.views) this.world.scene.add(v.group);
     this.world.scene.add(this.effects.skids.mesh);
