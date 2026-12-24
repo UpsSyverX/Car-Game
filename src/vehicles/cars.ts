@@ -58,7 +58,7 @@ function driver(b: Builder, [x, y, z]: V3, suit = 0x5a4632, helmet = 0xcfa94a) {
 /** Bent sheet over a wheel. */
 function fender(b: Builder, f: Finish, x: number, z: number, r: number, w: number, from = 0.15, to = 2.6, n = 6) {
   for (let i = 0; i < n; i++) {
-    const a = from + ((i + 0.5) / n) * (to - from), len = ((to - from) / n) * r * 1.12;
+    const a = from + ((i + 0.5) / n) * (to - from), len = ((to - from) / n) * r * 1.24;
     b.box(f, [w, 0.035, len], [x, r * 0.86 + Math.sin(a) * r, z + Math.cos(a) * r], [Math.PI / 2 - a, 0, 0], 0.012);
   }
 }

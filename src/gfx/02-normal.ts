@@ -102,7 +102,7 @@ export const normalModule: SurfaceModule = {
           // Rust is pitted: borrow the rock map at a fine scale.
           s += triSlope(uRockMap, sPos * 1.9, w) * (rustMask * 0.55 + (rough > 0.9 ? 0.18 : 0.0));
           bent = normalize(sNor + s);
-          float scr = (texture2D(uMetalMap, sPos.zy * 0.62).b * w.x + texture2D(uMetalMap, sPos.xz * 0.62).b * w.y + texture2D(uMetalMap, sPos.xy * 0.62).b * w.z) * step(rough, 0.9) * (1.0 - rustMask);
+          float scr = (texture2D(uMetalMap, sPos.zy * 0.62).b * w.x + texture2D(uMetalMap, sPos.xz * 0.62).b * w.y + texture2D(uMetalMap, sPos.xy * 0.62).b * w.z) * step(rough, 0.9) * (1.0 - rustMask) * step(glow, 0.01);
           base = mix(base, vec3(0.55, 0.53, 0.50), scr * 0.5 * step(metal, 0.9)); diffuseColor.rgb = base;
         }`,
       flag: /* glsl */ `
