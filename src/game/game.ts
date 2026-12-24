@@ -1,3 +1,4 @@
+import { store } from '../core/store';
 import { Scene, Vector3, WebGLRenderer } from 'three';
 import { GameAudio } from '../audio/audio';
 import { Input, type Action } from '../core/input';
@@ -60,7 +61,7 @@ export class Game {
   private fps = 0; private fpsAcc = 0; private fpsN = 0;
   private driftBank = 0;
   private resetWait = 0;
-  private record: number | null = Number(localStorage.getItem('rustline.best')) || null;
+  private record: number | null = Number(store.get('best')) || null;
   private readonly eye = new Vector3();
   private readonly look = new Vector3();
   private readonly touch;
@@ -75,9 +76,9 @@ export class Game {
     this.world.planar.skip.push(this.effects.skids.mesh);
     this.fxScene.add(this.effects.particles.mesh, this.flames.mesh);
 
-    const saved = localStorage.getItem('rustline.quality') as QualityMode | null;
+    const saved = store.get('quality') as QualityMode | null;
     this.quality = saved && (saved === 'auto' || saved in PRESETS) ? saved : 'auto';
-    const setQuality = (m: QualityMode) => { localStorage.setItem('rustline.quality', m); this.setQuality(m); };
+    const setQuality = (m: QualityMode) => { store.set('quality', m); this.setQuality(m); };
     this.lab = new Lab(this.tech, () => {}, setQuality);
     this.screens = new Screens({
       start: () => this.startRace(), resume: () => this.setPaused(false), restart: () => this.startRace(), quit: () => this.toMenu(),
@@ -153,7 +154,7 @@ export class Game {
     this.audio.lap();
     this.setMode('finished');
     this.hud.root.hidden = false;
-    if (this.record === null || best < this.record) { this.record = best; localStorage.setItem('rustline.best', String(best)); }
+    if (this.record === null || best < this.record) { this.record = best; store.set('best', String(best)); }
     this.drivers[0].reset(this.cars[0].track.lat - this.world.track.line[this.cars[0].track.i]);
   }
 

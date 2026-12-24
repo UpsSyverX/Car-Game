@@ -1,3 +1,4 @@
+import { store } from '../core/store';
 import { clamp, lerp } from '../core/math';
 import type { Car } from '../game/car';
 import type { Vector3 } from 'three';
@@ -64,7 +65,7 @@ export class GameAudio {
   private skid!: GainNode; private skidTone!: BiquadFilterNode;
   private wind!: GainNode; private windTone!: BiquadFilterNode;
   private jet!: GainNode; private rumble!: GainNode; private gravel!: GainNode;
-  muted = localStorage.getItem('rustline.mute') === '1';
+  muted = store.get('mute') === '1';
   private wasBoost = false;
 
   /** Browsers only allow sound after a user gesture. */
@@ -99,7 +100,7 @@ export class GameAudio {
 
   toggleMute() {
     this.muted = !this.muted;
-    localStorage.setItem('rustline.mute', this.muted ? '1' : '0');
+    store.set('mute', this.muted ? '1' : '0');
     if (this.ctx) this.master.gain.setTargetAtTime(this.muted ? 0 : 0.75, this.ctx.currentTime, 0.03);
     return this.muted;
   }
