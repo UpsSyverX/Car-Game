@@ -73,15 +73,19 @@ export function surface(kind: Kind, opt: SurfaceOptions = {}): MeshStandardMater
   const attrs = kind === 'ground' ? 'attribute vec4 aTrack; varying vec4 vTrack;' : kind === 'car' || kind === 'leaf' ? 'attribute vec4 aMat; varying vec4 vMat;' : kind === 'rock' ? 'attribute vec2 aFace; varying vec2 vFace;' : '';
   // Cars map their detail in their own space so it does not swim; the world maps in world space.
   const biome = BIOME;
-  const plain = kind === 'ground' || kind === 'rock' || kind === 'leaf';
   const local = kind === 'car' || kind === 'flag';
+  // What travels from vertex to pixel. The world needs only position and normal; phones store all of it per vertex.
+  const carried = local
+    ? `varying vec3 vWPos, vWNor, vSPos, vSNor;\n#ifndef LITE\nvarying mat3 vToView;\n#endif`
+    : 'varying vec3 vWPos, vWNor;\n#define vSPos vWPos\n#define vSNor vWNor';
+  const plain = kind === 'ground' || kind === 'rock' || kind === 'leaf';
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, commonUniforms(), ...MODULES.map((m) => m.uniforms ?? {}), opt.uniforms ?? {});
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>
         #define BIOME ${biome}
         ${COMMON_GLSL}
-        varying vec3 vWPos, vWNor, vSPos, vSNor; varying mat3 vToView;
+        ${carried}
         ${attrs} ${opt.vertPars ?? ''}`)
       .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>\n${opt.vertNormal ?? ''}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>\n${opt.vertPos ?? ''}`)
@@ -92,9 +96,10 @@ export function surface(kind: Kind, opt: SurfaceOptions = {}): MeshStandardMater
         #endif
         vWPos = (sfModel * vec4(transformed, 1.0)).xyz;
         vWNor = normalize(mat3(sfModel) * objectNormal);
-        vSPos = ${local ? 'transformed' : 'vWPos'};
-        vSNor = ${local ? 'objectNormal' : 'vWNor'};
-        vToView = ${local ? 'mat3(viewMatrix) * mat3(sfModel)' : 'mat3(viewMatrix)'};
+        ${local ? `vSPos = transformed; vSNor = objectNormal;
+        #ifndef LITE
+          vToView = mat3(viewMatrix) * mat3(sfModel);
+        #endif` : ''}
         ${kind === 'ground' ? 'vTrack = aTrack;' : kind === 'car' || kind === 'leaf' ? 'vMat = aMat;' : kind === 'rock' ? 'vFace = aFace * length(sfModel[0].xyz);' : ''}
         #include <shadowmap_vertex>`);
 
@@ -102,7 +107,7 @@ export function surface(kind: Kind, opt: SurfaceOptions = {}): MeshStandardMater
     f = f.replace('#include <common>', `#include <common>
         #define BIOME ${biome}
         ${COMMON_GLSL}
-        varying vec3 vWPos, vWNor, vSPos, vSNor; varying mat3 vToView;
+        ${carried}
         ${kind === 'ground' ? 'varying vec4 vTrack;' : kind === 'car' || kind === 'leaf' ? 'varying vec4 vMat;' : kind === 'rock' ? 'varying vec2 vFace;' : ''}
         uniform vec3 uAmbient[6];
         ${opt.fragPars ?? ''}
@@ -135,7 +140,12 @@ export function surface(kind: Kind, opt: SurfaceOptions = {}): MeshStandardMater
       .replace('#include <normal_fragment_maps>', `
         vec3 bent = sNor;
         ${slot('normal', kind)}
-        normal = normalize(vToView * bent) * faceDirection;`)
+        ${local ? `#ifdef LITE
+          // The bumps' own direction does not turn with the car; nobody can tell.
+          normal = normalize(mat3(viewMatrix) * (normalize(vWNor) + bent - sNor)) * faceDirection;
+        #else
+          normal = normalize(vToView * bent) * faceDirection;
+        #endif` : 'normal = normalize(mat3(viewMatrix) * bent) * faceDirection;'}`)
       .replace('#include <lights_fragment_begin>', plain ? `
         #ifdef LITE
           // Matt surfaces: sun, shadow and sky light, without the highlight maths nobody would see on sand.

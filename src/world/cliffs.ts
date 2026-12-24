@@ -179,7 +179,7 @@ export class Cliffs {
 }
 
 /** Free-standing mesas and buttes, from the infield out to the hazy horizon. */
-export function buildMesas(track: Track, material: Material): Mesh {
+export function buildMesas(track: Track, material: Material): Group {
   const R = rng(5), parts: BufferGeometry[] = [];
   const mesa = (x: number, z: number, radius: number, height: number) => {
     const seg = 44, rows = everyNth(radius > 90 ? 4 : 2).filter((y) => y < height);
@@ -225,7 +225,17 @@ export function buildMesas(track: Track, material: Material): Mesh {
     const toSun = Math.atan2(x - cx, z - cz), low = Math.abs(toSun + 0.17) < 0.2;
     if (free(x, z, r)) mesa(x, z, low ? r * 0.7 : r, (low ? 0.05 : 0.1) * d * (0.6 + R() * 0.5) + 14);
   }
-  const m = new Mesh(mergeGeometries(parts)!, material);
-  m.receiveShadow = true;
-  return m;
+  return clusters(parts, material);
+}
+
+/** One mesh per 260 m square, so what is behind the camera costs nothing. */
+export function clusters(parts: BufferGeometry[], material: Material): Group {
+  const cells = new Map<string, BufferGeometry[]>(), g = new Group();
+  for (const p of parts) {
+    p.computeBoundingSphere();
+    const c = p.boundingSphere!.center, k = `${Math.floor(c.x / 260)},${Math.floor(c.z / 260)}`;
+    (cells.get(k) ?? cells.set(k, []).get(k)!).push(p);
+  }
+  for (const list of cells.values()) { const m = new Mesh(mergeGeometries(list)!, material); m.receiveShadow = true; g.add(m); }
+  return g;
 }

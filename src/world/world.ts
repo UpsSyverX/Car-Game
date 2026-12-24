@@ -2,6 +2,7 @@ import { DirectionalLight, Group, InstancedMesh, LOD, Mesh, Scene, Sphere, type 
 import type { Preset } from '../core/quality';
 import { setLite, surface } from '../gfx/materials';
 import { SunShadows } from '../gfx/05-shadows';
+import { Tumbleweeds } from '../fx/tumbleweed';
 import { applyTheme, SUN_COLOR, U } from '../gfx/tech';
 import { PlanarReflection } from '../gfx/07-planar';
 import { buildMesas, Cliffs } from './cliffs';
@@ -32,6 +33,8 @@ export class World {
   readonly planar: PlanarReflection;
   readonly props: Props;
   readonly scenery: Scenery;
+  /** Desert only. */
+  readonly tumbleweeds: Tumbleweeds | null = null;
   private cliffs: Group | null = null;
   private readonly lods: { lod: LOD; base: number[] }[] = [];
 
@@ -54,7 +57,7 @@ export class World {
     if (def.biome === 0 || def.biome === 1) {
       const hills = def.biome ? buildPeaks(track, this.rockMat) : buildMesas(track, this.rockMat);
       this.casters.push(hills);
-      solids.push({ geometry: hills.geometry, x: 0, z: 0 });
+      for (const h of hills.children) solids.push({ geometry: (h as Mesh).geometry, x: 0, z: 0 });
     }
     this.solid = new Solid(terrain, solids);
     const leaves = surface('leaf', { vertPos: SWAY });
@@ -64,6 +67,7 @@ export class World {
     else scene.add(this.scenery.group);
     if (this.casters.length) scene.add(...this.casters);
     this.props = buildProps(track, terrain, this.rocks, this.rockMat, this.metal, leaves);
+    if (def.biome === 0) { this.tumbleweeds = new Tumbleweeds(this.metal, terrain); scene.add(this.tumbleweeds.mesh); }
     this.water = buildWater(track, terrain);
     scene.add(this.props.group, this.water);
     this.planar = new PlanarReflection(track.water.map((w) => new Sphere(track.at(w.s, w.lat).setY(0), w.halfLen * 1.3)));
@@ -83,11 +87,13 @@ export class World {
   configure(p: Preset) {
     setLite(p.lite);
     this.lite = p.lite;
-    for (const b of this.props.boulders) b.mesh.geometry = p.lite && p.lod < 0.7 ? b.light : b.full;
+    for (const b of this.props.boulders) b.mesh.geometry = p.lite ? b.light : b.full;
     this.props.debris.forEach((m, i) => { m.count = Math.round(this.props.debrisCounts[i] * p.debris); });
     // The baked sun map already holds the shadows of cliffs and trees; phones skip drawing them twice.
     this.cliffs?.traverse((o) => { o.castShadow = !p.lite; });
     for (const t of this.scenery.patches) { t.mesh.castShadow = !p.lite; if (t.far) t.mesh.count = Math.ceil(t.count * (p.lite ? 0.35 + p.debris * 0.5 : p.debris * 0.4 + 0.6)); }
+    // Phones: only cars and boulders cast moving-camera shadows.
+    for (const o of this.props.group.children) if (!this.props.boulders.some((b) => b.mesh === o) && !this.props.debris.includes(o as InstancedMesh)) o.castShadow = !p.lite;
     for (const c of this.scenery.crowd) c.visible = !p.lite || p.lod >= 0.7;
     for (const f of this.scenery.furniture) f.castShadow = !p.lite;
     this.reach = p.lite ? 130 + 170 * p.lod : Infinity;
@@ -106,10 +112,10 @@ export class World {
       if (s) o.visible = s.center.distanceTo(camera.position) - s.radius < (this.props.debris.includes(o as InstancedMesh) ? this.reach * 0.35 : this.reach);
     }
     for (const f of this.scenery.furniture) f.visible = f.boundingSphere!.center.distanceTo(camera.position) - f.boundingSphere!.radius < this.reach;
-    for (const { mesh, full, light } of this.scenery.patches) {
+    for (const { mesh, full, light, far } of this.scenery.patches) {
       const s = mesh.boundingSphere!, d = s.center.distanceTo(camera.position) - s.radius;
-      mesh.geometry = d < this.near ? full : light;
-      mesh.visible = d < (this.lite ? this.reach + 60 : 1200);
+      mesh.geometry = d < this.near && !(far && this.lite) ? full : light;
+      mesh.visible = d < (this.lite ? Math.min(this.reach + 60, this.def.biome === 2 ? 190 : 1e3) : 1200);
     }
   }
   private lite = false;

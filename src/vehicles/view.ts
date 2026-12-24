@@ -1,4 +1,4 @@
-import { BufferGeometry, Color, Euler, Group, InstancedMesh, Matrix4, Mesh, MeshDepthMaterial, PlaneGeometry, Quaternion, Vector3, type Material } from 'three';
+import { BufferGeometry, Color, Euler, Group, InstancedMesh, Matrix4, Mesh, MeshDepthMaterial, PlaneGeometry, Quaternion, Sphere, Vector3, type Material } from 'three';
 import type { Car } from '../game/car';
 import { surface } from '../gfx/materials';
 import { commonUniforms } from '../gfx/tech';
@@ -8,6 +8,15 @@ import { Builder, simpleWheelGeometry, wheelGeometry } from './kit';
 const M = new Matrix4(), Q = new Quaternion(), P = new Vector3(), S = new Vector3(), E = new Euler();
 
 /** The visible car: one body mesh, one instanced mesh for its wheels, and a flag if it has a pole. */
+const SHAPES = new Map<string, BufferGeometry>();
+/** Built once and kept: races start faster when bodies and wheels are not made again. */
+function shape(key: string, light: boolean, make: () => BufferGeometry): BufferGeometry {
+  let g = SHAPES.get(key + light);
+  if (!g) { Builder.light = light; g = make(); Builder.light = false; SHAPES.set(key + light, g); }
+  return g;
+}
+const TOUCH = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
+
 export class CarView {
   readonly group = new Group();
   private readonly wheels: InstancedMesh;
@@ -19,17 +28,17 @@ export class CarView {
   private readonly wind = { value: new Vector3() };
 
   constructor(readonly car: Car, mat: Material, paint?: number, flag = 0xd9230f) {
-    this.fullBody = car.spec.body(paint);
-    Builder.light = true;
-    this.lightBody = car.index ? car.spec.body(paint) : this.fullBody;
-    Builder.light = false;
+    const name = car.spec.name, key = name + (paint ?? '');
+    this.fullBody = shape(key, false, () => car.spec.body(paint));
+    this.lightBody = car.index ? shape(key, true, () => car.spec.body(paint)) : this.fullBody;
     const body = (this.body = new Mesh(this.fullBody, mat));
     body.castShadow = body.receiveShadow = true;
-    this.fullWheel = wheelGeometry(car.spec.rim, car.spec.spokes);
-    this.simpleWheel = simpleWheelGeometry(car.spec.rim, car.spec.spokes);
+    // Phones get the lugs without their bevels: a quarter of the triangles, the same look from the chase camera.
+    this.fullWheel = shape(name + ' wheel', TOUCH, () => wheelGeometry(car.spec.rim, car.spec.spokes));
+    this.simpleWheel = shape(name + ' simple', false, () => simpleWheelGeometry(car.spec.rim, car.spec.spokes));
     this.wheels = new InstancedMesh(this.fullWheel, mat, car.spec.wheels.length);
     this.wheels.castShadow = this.wheels.receiveShadow = true;
-    this.wheels.frustumCulled = false;
+    this.wheels.boundingSphere = new Sphere(new Vector3(0, 0.6, 0), 4);
     this.group.add(body, this.wheels);
     this.cloth.value.set(flag);
     this.flag = makeFlag(this.wind, this.cloth);
@@ -42,10 +51,10 @@ export class CarView {
   repaint(paint: number | undefined, flag: number) {
     this.cloth.value.set(flag);
     const old = this.fullBody;
-    this.fullBody = this.car.spec.body(paint);
+    this.fullBody = shape(this.car.spec.name + (paint ?? ''), false, () => this.car.spec.body(paint));
     if (this.lightBody === old) this.lightBody = this.fullBody;
     this.body.geometry = this.fullBody;
-    old.dispose();
+    if (old !== this.fullBody) old.dispose();
   }
 
   dispose() {
@@ -57,9 +66,9 @@ export class CarView {
 
   /** Chunky wheels only where their lugs can be seen. `lod` is the preset's distance factor. */
   detail(eye: Vector3, lod: number) {
-    const d = this.car.pos.distanceTo(eye), far = this.car.index > 0 && d > (lod < 0.6 ? 0 : 34 * lod);
+    const d = this.car.pos.distanceTo(eye), far = this.car.index > 0 && d > (lod < 0.6 ? 0 : TOUCH ? 12 * lod : 34 * lod);
     this.wheels.geometry = far ? this.simpleWheel : this.fullWheel;
-    this.body.geometry = far && d > 16 ? this.lightBody : this.fullBody;
+    this.body.geometry = this.car.index > 0 && (TOUCH || (far && d > 16)) ? this.lightBody : this.fullBody;
   }
 
   update(dt: number) {
@@ -120,8 +129,8 @@ function makeFlag(wind: { value: Vector3 }, cloth: { value: Color }): Mesh {
     // Moth holes.
     discardIf: 'length((vCloth - vec2(0.55, -0.34)) * vec2(1.5, 1.0)) < 0.05 || length((vCloth - vec2(0.36, -0.72)) * vec2(1.3, 1.0)) < 0.04',
   });
+  g.boundingSphere = new Sphere(new Vector3(), 2.2);
   const m = new Mesh(g, mat);
-  m.frustumCulled = false;
   m.castShadow = m.receiveShadow = true;
   const depth = new MeshDepthMaterial();
   depth.onBeforeCompile = (sh) => {

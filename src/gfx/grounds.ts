@@ -40,14 +40,16 @@ export const GROUND_NOISE = /* glsl */ `
     float road = smoothstep(7.6, 4.8, lat + (b.r - 0.5) * 5.0);
     vec3 moss = mix(vec3(0.055, 0.105, 0.022), vec3(0.15, 0.215, 0.05), smoothstep(0.3, 0.7, b.r * 0.6 + c.r * 0.4));
     moss = mix(moss, vec3(0.13, 0.085, 0.04), smoothstep(0.55, 0.7, b.a) * 0.6); // fallen leaves
-    vec3 dirt2 = mix(vec3(0.40, 0.145, 0.050), vec3(0.62, 0.275, 0.110), b.a * 0.6 + c.r * 0.4);
+    vec3 dirt2 = mix(vec3(0.115, 0.066, 0.034), vec3(0.235, 0.140, 0.075), b.a * 0.6 + c.r * 0.4);
     float w = vTrack.y + (a.a - 0.5) * 5.0, ruts = smoothstep(0.42, 0.18, abs(abs(w) - 0.98)) * smoothstep(0.30, 0.50, b.a + 0.1);
     base = mix(moss, dirt2, road) * (0.72 + 0.56 * c.g);
     // A strip of grass survives between the wheels.
     base = mix(base, moss * 1.1, smoothstep(0.55, 0.2, abs(w)) * smoothstep(0.50, 0.62, b.r) * 0.8);
     base *= 1.0 - ruts * road * 0.42;
     rutMask = ruts * road;
-    wetness = max(smoothstep(0.55, 0.06, vWPos.y + (b.r - 0.5) * 0.4), rutMask * smoothstep(0.52, 0.66, a.r));
+    // Rain stands in the ruts and hollows.
+    float puddle = road * smoothstep(0.53, 0.60, b.r * 0.55 + a.r * 0.25 + c.a * 0.10 + rutMask * 0.16);
+    wetness = max(smoothstep(0.55, 0.06, vWPos.y + (b.r - 0.5) * 0.4), puddle);
     base = mix(base, base * vec3(0.42, 0.38, 0.34), wetness);
   #elif BIOME == 3
     float px = max(fwidth(vTrack.x), 0.02);
@@ -76,6 +78,20 @@ export const GROUND_NOISE = /* glsl */ `
     rutMask = onRoad;
   #endif`;
 
+/** Puddles mirror the grey sky, stronger the flatter one looks at them. */
+export const GROUND_SHINE = /* glsl */ `
+  #if BIOME == 2
+    if (uTRough > 0.5 && uTNoise > 0.5) {
+      float film = wetness * smoothstep(0.7, 0.98, vWNor.y), F = 0.05 + 0.75 * pow(1.0 - clamp(wView.y, 0.0, 1.0), 4.0);
+      float ring = 0.0;
+      #ifndef LITE
+        vec2 rp = vWPos.xz * 2.2, cell = floor(rp); float seed = fract(sin(dot(cell, vec2(12.9, 78.2))) * 43758.5), age = fract(uTime * 1.4 + seed), rd = length(fract(rp) - 0.5);
+        ring = smoothstep(0.05, 0.0, abs(rd - age * 0.45)) * (1.0 - age) * smoothstep(40.0, 10.0, viewDist);
+      #endif
+      outgoingLight = mix(outgoingLight, mix(uLow, uMid, 0.5) * 0.62 + ring * 0.25, film * (F + ring * 0.3));
+    }
+  #endif`;
+
 export const GROUND_NORMAL = /* glsl */ `
   #if BIOME != 0
     vec2 q = vWPos.xz;
@@ -87,7 +103,7 @@ export const GROUND_NORMAL = /* glsl */ `
     #elif BIOME == 2
       // Trampled earth: ripples crossed at two scales, deeper beside the wheel tracks.
       vec2 r = (texture2D(uGroundMap, q.yx * 0.47 + 0.2).ba * 2.0 - 1.0).yx;
-      vec2 s = r * 0.75 + g.zw * 0.45;
+      vec2 s = (r * 0.75 + g.zw * 0.45) * (1.0 - 0.85 * wetness);
       cavity = 1.0 - 0.25 * smoothstep(0.3, 0.9, length(r));
       base *= cavity; diffuseColor.rgb = base;
     #else

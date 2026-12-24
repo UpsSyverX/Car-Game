@@ -197,10 +197,10 @@ SKY_HOOK.clouds += /* glsl */ `
 PARTICLE_HOOK.uniforms.uNoise = uNoise;
 PARTICLE_HOOK.pars += 'uniform sampler2D uNoise;';
 PARTICLE_HOOK.body += /* glsl */ `
-  if (uTNoise > 0.5 && !fire && !spark) {
+  if (uTNoise > 0.5 && !fire && !spark && !mud) {
     // Billowing puffs: noise eats the disc from the edge inwards as it ages.
     float n = texture2D(uNoise, vUv * 0.13 + vSeed * 7.0 + vAge * 0.03).r * 0.65 + texture2D(uNoise, vUv * 0.33 + vSeed * 3.0).a * 0.35;
-    float body = smoothstep(1.0, 0.1, d + (0.5 - n) * 1.5);
+    float body = smoothstep(1.0, 0.1, d + (0.5 - n) * 1.5) * smoothstep(1.0, 0.65, d);
     alpha = body * (1.0 - vAge) * smoothstep(0.0, 0.08, vAge) * (spray ? 0.55 : smoke ? 0.3 : 0.44);
     if (!spray && !smoke) col = mix(uDust[0], uDust[1], n);
   }`;

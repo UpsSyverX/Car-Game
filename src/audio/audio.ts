@@ -82,7 +82,10 @@ export class GameAudio {
   private noise!: AudioBuffer;
   private skid!: Knob; private skidTone!: Knob;
   private wind!: Knob; private windTone!: Knob;
-  private jet!: Knob; private rumble!: Knob; private gravel!: Knob;
+  private jet!: Knob; private rumble!: Knob; private gravel!: Knob; private drops!: Knob;
+  /** Steady rain, and frogs, on the swamp map. */
+  rain = false;
+  private croak = 3;
   private last = 0;
   muted = store.get('mute') === '1';
   private wasBoost = false;
@@ -120,6 +123,7 @@ export class GameAudio {
     [this.jet] = layer('highpass', 1500, 0.7);
     [this.rumble] = layer('lowpass', 130, 1);
     [this.gravel] = layer('bandpass', 260, 0.8);
+    [this.drops] = layer('highpass', 3200, 0.4);
   }
 
   /** Older iPhones: a looping silent clip moves the page into the media channel. */
@@ -160,6 +164,12 @@ export class GameAudio {
     set(this.skidTone, 620 + me.speed * 13 + Math.abs(me.slip) * 260, 0.08);
     set(this.wind, sp * sp * 0.3 * on, 0.2);
     set(this.windTone, 280 + sp * 900, 0.2);
+    set(this.drops, this.rain ? 0.075 : 0, 0.5);
+    if (this.rain && (this.croak -= dt) < 0) {
+      this.croak = 2 + Math.random() * 6;
+      const f = 130 + Math.random() * 120, n = 2 + Math.floor(Math.random() * 3);
+      for (let i = 0; i < n; i++) setTimeout(() => this.tone(f, 0.11, 0.022, 'sawtooth', f * 0.72), i * 170);
+    }
     set(this.gravel, ground * sp * 0.26 * on);
     set(this.jet, me.boosting ? 0.2 * on : 0, me.boosting ? 0.04 : 0.16);
     set(this.rumble, me.boosting ? 0.95 * on : 0, 0.08);

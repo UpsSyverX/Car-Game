@@ -26,7 +26,7 @@ export function buildWater(track: Track, terrain: Terrain): Mesh {
       const x = x0 + a, z = z0 + b;
       if (Math.min(terrain.ground(x, z), terrain.ground(x + step, z), terrain.ground(x, z + step), terrain.ground(x + step, z + step)) > 0.02) continue;
       track.project(x, z, -1, p);
-      if (Math.abs(p.lat) > track.wall(p.i, p.lat) + 6) continue;
+      if (Math.abs(p.lat) > track.wall(p.i, p.lat) + (track.def.biome === 2 ? 34 : 6)) continue;
       const v = [vert(x, z), vert(x + step, z), vert(x, z + step), vert(x + step, z + step)];
       idx.push(v[0], v[2], v[1], v[1], v[2], v[3]);
     }

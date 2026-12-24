@@ -1,7 +1,7 @@
 import { BackSide, Mesh, PMREMGenerator, Scene, SphereGeometry, type Texture, type WebGLRenderer } from 'three';
 import { SKY_GLSL } from '../world/sky';
 import { uNoise } from './01-noise';
-import { GROUND_ROUGH } from './grounds';
+import { GROUND_ROUGH, GROUND_SHINE } from './grounds';
 import type { SurfaceModule } from './materials';
 import { passMaterial } from './pipeline';
 import { U } from './tech';
@@ -80,6 +80,7 @@ export const roughnessModule: SurfaceModule = {
         }`,
       flag: 'rough = 0.92;',
     },
+    final: { ground: GROUND_SHINE },
     light: 'reflectedLight.indirectDiffuse *= cavity; reflectedLight.indirectSpecular *= cavity;',
   },
 };

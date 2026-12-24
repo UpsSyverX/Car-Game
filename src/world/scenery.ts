@@ -1,6 +1,7 @@
 import { BufferAttribute, BufferGeometry, Color, CylinderGeometry, Group, IcosahedronGeometry, InstancedMesh, Matrix4, Mesh, Quaternion, Vector3, type Material, type Object3D } from 'three';
 import { noise3, rng } from '../core/math';
 import { Builder, F, finish } from '../vehicles/kit';
+import { clusters } from './cliffs';
 import type { Solid } from './solid';
 import type { Terrain } from './terrain';
 import type { Track } from './track';
@@ -110,6 +111,78 @@ function giant(light: boolean, seed: number): BufferGeometry {
   return b.build();
 }
 
+/** Swamp cypress: a flared foot, a thin crown and long beards of moss. */
+function cypress(light: boolean, seed: number): BufferGeometry {
+  const b = new Builder(), R = rng(seed), H = 12 + R() * 3, wood = bark(0x4a4436);
+  b.cyl(wood, [0.34, 1.05], 2.6, [0, 0.9, 0], [0, 0, 0], light ? 6 : 10).bar(wood, [0, 1.8, 0], [0.3, H * 0.9, 0], 0.33, light ? 4 : 8);
+  for (let i = 0; i < (light ? 2 : 4); i++) { const a = i * 1.7 + R(), d = 1.3 + R(); b.cone(wood, 0.16, 0.9 + R() * 0.7, [Math.sin(a) * d, 0.3, Math.cos(a) * d], [0, 0, 0], 5); } // knees
+  const n = light ? 4 : 7;
+  for (let i = 0; i < n; i++) {
+    const a = i * 2.4 + R(), d = 1.2 + R() * 1.9, y = H * (0.66 + 0.32 * (i / n)), x = Math.sin(a) * d, z = Math.cos(a) * d;
+    b.bar(wood, [0.2, y - 0.9, 0], [x, y, z], 0.09, 4);
+    b.add(blob(1.25 + R() * 0.7, light ? 0 : 1, seed + i, 0.45), leaf([0x3f5a30, 0x4c6838, 0x364e2a][i % 3], 0.5, 0.75 + R() * 0.3), [x, y + 0.25, z]);
+    for (let k = 0; k < (light ? 1 : 3); k++) { const l = 1.4 + R() * 1.9; b.add(blade(l, 0.34, 0, 0, 2).rotateX(Math.PI / 2), leaf(0x76836a, 0.35, 0.9), [x + (R() - 0.5) * 1.6, y, z + (R() - 0.5) * 1.6], [0, R() * 3, 0]); }
+  }
+  return b.build();
+}
+/** Drowned and bare. */
+function deadTree(light: boolean, seed: number): BufferGeometry {
+  const b = new Builder(), R = rng(seed), H = 6 + R() * 4, wood = bark(0x6d675a);
+  b.bar(wood, [0, -0.6, 0], [0.4, H * 0.6, 0.2], 0.24, light ? 4 : 7).bar(wood, [0.4, H * 0.6, 0.2], [0.1, H, -0.3], 0.13, light ? 3 : 6);
+  for (let i = 0; i < (light ? 4 : 8); i++) { const a = i * 2.2 + R(), y = H * (0.4 + 0.5 * R()), l = 1 + R() * 1.8, e: V3 = [Math.sin(a) * l, y + 0.5 + R(), Math.cos(a) * l]; b.bar(wood, [0.25, y, 0], e, 0.055, 3).bar(wood, e, [e[0] * 1.3, e[1] + R() * 0.7, e[2] * 1.2], 0.03, 3); }
+  return b.build();
+}
+/** Reeds with brown heads, for the water's edge. */
+function reeds(light: boolean, seed: number): BufferGeometry {
+  const b = new Builder(), R = rng(seed);
+  for (let i = 0; i < (light ? 7 : 14); i++) {
+    const x = (R() - 0.5) * 1.5, z = (R() - 0.5) * 1.5, h = 1.5 + R() * 0.9;
+    b.add(blade(0.35, 0.07, h, 0.12, 2).rotateY(R() * 6.283), leaf([0x5d7a35, 0x6f8a3f, 0x4d6a2c][i % 3], 0.9, 0.9), [x, 0, z]);
+    if (i % 3 === 0) b.bar(leaf(0x6f7d45, 0.8, 0.9), [x, 0, z], [x, h, z], 0.014, 3).cyl(leaf(0x4a2c17, 0.8, 0.9), 0.045, 0.24, [x, h + 0.05, z], [0, 0, 0], 5);
+  }
+  return b.build();
+}
+/** A raft of lily pads, some in flower. Lies at the water line. */
+function lilies(light: boolean, seed: number): BufferGeometry {
+  const b = new Builder(), R = rng(seed);
+  for (let i = 0; i < (light ? 6 : 11); i++) {
+    const x = (R() - 0.5) * 3.4, z = (R() - 0.5) * 3.4, r = 0.22 + R() * 0.26;
+    b.cyl(leaf([0x3f7a35, 0x4c8a3c, 0x356a2e][i % 3], 0.01, 1), r, 0.02, [x, 0.03, z], [0, 0, 0], light ? 6 : 9);
+    if (i % 4 === 0) for (let k = 0; k < (light ? 1 : 6); k++) b.add(blade(0.2, 0.12, 0.16, 0.04, 1).rotateY(k * 1.05), leaf(k % 2 ? 0xf3e6ee : 0xe9a9c4, 0.01, 1), [x, 0.05, z]);
+  }
+  return b.build();
+}
+
+/** Saguaro with raised arms. */
+function cactus(light: boolean, seed: number): BufferGeometry {
+  const b = new Builder(), R = rng(seed), H = 3.4 + R() * 1.6, skin = finish(0x4f6b35, 0, 0.85, 0.95), ribs = light ? 6 : 10;
+  b.cyl(skin, [0.24, 0.30], H, [0, H / 2 - 0.2, 0], [0, 0, 0], ribs).sphere(skin, 0.24, [0, H - 0.2, 0], ribs);
+  for (let i = 0; i < 2 + Math.floor(R() * 2); i++) {
+    const a = i * 2.6 + R(), y = H * (0.35 + 0.25 * R()), x = Math.sin(a) * 0.75, z = Math.cos(a) * 0.75, up = 0.8 + R() * 1.1;
+    b.bar(skin, [0, y, 0], [x, y + 0.12, z], 0.15, light ? 5 : 8).bar(skin, [x, y + 0.05, z], [x, y + up, z], 0.15, light ? 5 : 8).sphere(skin, 0.15, [x, y + up, z], light ? 5 : 8);
+  }
+  if (!light) for (let i = 0; i < 5; i++) b.sphere(finish(0xc94f6a, 0, 0.7, 1), 0.06, [(R() - 0.5) * 0.3, H + 0.02, (R() - 0.5) * 0.3], 5);
+  return b.build();
+}
+/** Low round cacti in a clump. */
+function barrels(light: boolean, seed: number): BufferGeometry {
+  const b = new Builder(), R = rng(seed);
+  for (let i = 0; i < 4; i++) { const r = 0.2 + R() * 0.2, x = (R() - 0.5) * 1.1, z = (R() - 0.5) * 1.1; b.sphere(finish(0x5f7a3a, 0, 0.85, 0.95), r, [x, r * 0.75, z], light ? 6 : 10).sphere(finish(0xe0b13a, 0, 0.7, 1), r * 0.3, [x, r * 1.65, z], 5); }
+  return b.build();
+}
+/** What is left of a big animal: skull with horns, spine and ribs. */
+function bones(): BufferGeometry {
+  const b = new Builder(), B = F.bone;
+  for (let i = 0; i < 7; i++) {
+    const z = -i * 0.34, h = 0.75 - Math.abs(i - 2.5) * 0.09;
+    b.box(B, [0.12, 0.12, 0.22], [0, h, z], [0, 0, 0], 0);
+    for (const k of [-1, 1]) b.bar(B, [0, h, z], [k * 0.42, h * 0.72, z - 0.05], 0.028, 4).bar(B, [k * 0.42, h * 0.72, z - 0.05], [k * 0.34, 0.02, z - 0.1], 0.024, 4);
+  }
+  b.wedge(B, [0.34, 0.26, 0.62], [0.7, 0.8], [0, 0], [0.1, 0.22, 0.75], [0.25, 0.3, 0]);
+  for (const k of [-1, 1]) b.bar(B, [0.1 + k * 0.16, 0.32, 0.55], [0.1 + k * 0.62, 0.42, 0.5], 0.045, 5).bar(B, [0.1 + k * 0.62, 0.42, 0.5], [0.1 + k * 0.78, 0.78, 0.62], 0.028, 5).box(F.black, [0.09, 0.08, 0.05], [0.1 + k * 0.1, 0.26, 0.98], [0, 0.3, 0], 0);
+  return b.build();
+}
+
 function roundTree(light: boolean, seed: number): BufferGeometry {
   const b = new Builder(), R = rng(seed), H = 6 + R() * 2;
   b.bar(bark(0x4b3a2a), [0, -0.4, 0], [0, H * 0.6, 0], 0.22, light ? 4 : 7);
@@ -151,12 +224,13 @@ export function buildHills(track: Track, material: Material): Mesh {
 
 export function buildScenery(track: Track, terrain: Terrain, solid: Solid | null, leafMat: Material, metal: Material): Scenery {
   const group = new Group(), patches: Patch[] = [], posts: Post[] = [], casters: Object3D[] = [], crowd: Mesh[] = [], furniture: InstancedMesh[] = [], R = rng(33), biome = track.def.biome;
-  const tp = { i: 0, s: 0, lat: 0 };
+  const tp = { i: 0, s: 0, lat: 0 }, skeleton = biome === 0 ? bones() : new BufferGeometry();
 
-  /** Bucket plants into 80 m squares, so culling and detail levels have something to work with. */
+  type Spot = { x: number; y: number; z: number; r: number; far: boolean };
+  /** Bucket plants into squares, so culling and detail levels have something to work with: small ones by the road, large ones behind. */
   const plant = (full: BufferGeometry, light: BufferGeometry, spots: { x: number; y: number; z: number; r: number; far: boolean }[]) => {
     const cells = new Map<string, typeof spots>();
-    for (const s of spots) { const k = `${Math.floor(s.x / 80)},${Math.floor(s.z / 80)},${s.far}`; (cells.get(k) ?? cells.set(k, []).get(k)!).push(s); }
+    for (const s of spots) { const size = s.far ? 190 : 95, k = `${Math.floor(s.x / size)},${Math.floor(s.z / size)},${s.far}`; (cells.get(k) ?? cells.set(k, []).get(k)!).push(s); }
     for (const list of cells.values()) {
       const m = new InstancedMesh(full, leafMat, list.length);
       list.forEach((s, i) => m.setMatrixAt(i, M.compose(P.set(s.x, s.y - 0.1, s.z), Q.setFromAxisAngle(UP, R() * 6.283), S.set(s.r, s.r * (0.88 + R() * 0.3), s.r))));
@@ -191,12 +265,30 @@ export function buildScenery(track: Track, terrain: Terrain, solid: Solid | null
     kinds.forEach(([make], n) => plant(make(false, n + 3), make(true, n + 3), lists[n]));
   };
 
+  if (biome === 0) {
+    forest([[(l) => cactus(l, 3), 3], [(l) => cactus(l, 8), 3], [(l) => barrels(l, 5), 2]], 13, 1, 34, 2.2, [0.8, 1.3], 0.32);
+    const at: Matrix4[] = [];
+    for (let s = 90; s < track.length; s += 170 + R() * 120) { const p = spot(s, R() < 0.5 ? -1 : 1, 2 + R() * 7, 1.4); if (p) at.push(new Matrix4().compose(P.set(p.x, p.y - 0.05, p.z), Q.setFromAxisAngle(UP, R() * 6.283), S.setScalar(1.1 + R() * 0.7))); }
+    for (let k = 0; k < at.length; k += 2) { const part = at.slice(k, k + 2), m = new InstancedMesh(skeleton, metal, part.length); part.forEach((x, i) => m.setMatrixAt(i, x)); m.castShadow = m.receiveShadow = true; m.computeBoundingSphere(); group.add(m); furniture.push(m); }
+  }
   if (biome === 1) forest([[(l) => pine(l, 3), 1], [(l) => pine(l, 8), 1]], 5.5, 2, 75, 3, [0.7, 1.55], 0.34);
   if (biome === 2) {
     forest([[(l) => giant(l, 21), 1]], 21, 1, 9, 2.2, [0.8, 1.2], 0.75);
-    forest([[(l) => broadleaf(l, 4), 3], [(l) => broadleaf(l, 9), 3], [(l) => palm(l, 5), 2], [(l) => palm(l, 12), 2]], 4, 4, 58, 1.6, [0.8, 1.55], 0.42);
+    forest([[(l) => broadleaf(l, 4), 3], [(l) => broadleaf(l, 9), 3], [(l) => cypress(l, 5), 3], [(l) => cypress(l, 12), 3], [(l) => palm(l, 5), 0.8], [(l) => deadTree(l, 6), 1.2]], 4.6, 4, 58, 1.6, [0.8, 1.55], 0.42);
     forest([[(l) => thicket(l, 2), 1], [(l) => thicket(l, 7), 1]], 3.2, 2, 26, 1.4, [0.8, 1.9], 0);
     forest([[(l) => fern(l, 2), 1], [(l) => fern(l, 6), 1]], 3, 2, 9, 0.2, [0.8, 1.9], 0);
+    // The pools: reeds in the shallows, lily pads on open water, drowned trunks here and there.
+    const shore: Spot[] = [], pads: Spot[] = [], drowned: Spot[] = [];
+    for (const w of track.water) for (let i = 0; i < w.halfLen * 5; i++) {
+      track.at(w.s + (R() - 0.5) * 2.6 * w.halfLen, w.lat + (R() - 0.5) * 3 * w.halfWid, P);
+      const { x, z } = P, y = terrain.ground(x, z);
+      track.project(x, z, -1, tp);
+      if (Math.abs(tp.lat) < track.def.road + 1.5) continue;
+      if (y > -0.14 && y < 0.24) shore.push({ x, y, z, r: 0.8 + R() * 0.6, far: false });
+      else if (y < -0.22 && Math.abs(tp.lat) > track.wall(tp.i, tp.lat) && R() < 0.6) pads.push({ x, y: 0.09, z, r: 0.8 + R() * 0.7, far: false });
+      else if (y < -0.2 && Math.abs(tp.lat) > track.wall(tp.i, tp.lat) + 2 && R() < 0.12) { drowned.push({ x, y, z, r: 0.7 + R() * 0.5, far: false }); posts.push({ x, y, z, r: 0.35 }); }
+    }
+    plant(reeds(false, 4), reeds(true, 4), shore); plant(lilies(false, 7), lilies(true, 7), pads); plant(deadTree(false, 9), deadTree(true, 9), drowned);
   }
   if (biome === 3) {
     forest([[(l) => roundTree(l, 4), 1], [(l) => roundTree(l, 7), 1]], 9, 2, 70, 34, [0.8, 1.5], 0.3);
@@ -295,10 +387,10 @@ export function buildScenery(track: Track, terrain: Terrain, solid: Solid | null
 }
 
 /** Jagged mountains around the snow map, some of them near the road. */
-export function buildPeaks(track: Track, material: Material): Mesh {
-  const R = rng(17), pos: number[] = [], uv: number[] = [], idx: number[] = [], { cx, cz, hx, hz } = track.bounds, tp = { i: 0, s: 0, lat: 0 };
+export function buildPeaks(track: Track, material: Material): Group {
+  const R = rng(17), parts: BufferGeometry[] = [], { cx, cz, hx, hz } = track.bounds, tp = { i: 0, s: 0, lat: 0 };
   const peak = (x: number, z: number, radius: number, height: number) => {
-    const seg = radius > 90 ? 44 : 26, rows = radius > 90 ? 16 : 10, base = pos.length / 3;
+    const seg = radius > 90 ? 44 : 26, rows = radius > 90 ? 16 : 10, pos: number[] = [], uv: number[] = [], idx: number[] = [];
     for (let a = 0; a <= seg; a++) {
       const th = (a / seg) * Math.PI * 2, ex = Math.cos(th), ez = Math.sin(th);
       for (let r = 0; r <= rows; r++) {
@@ -307,9 +399,15 @@ export function buildPeaks(track: Track, material: Material): Mesh {
         const ridge = 1 - Math.abs(noise3(ex * 2.2 + x * 0.01, ez * 2.2 + z * 0.01, u * 0.8)), px = ex * d * (0.8 + 0.4 * ridge), pz = ez * d * (0.8 + 0.4 * ridge);
         const h = height * Math.pow(u, 1.35) * (0.78 + 0.22 * ridge) + noise3(px * 0.06 + x, u * 5, pz * 0.06 + z) * height * 0.09 * (1 - u) * (r ? 1 : 0);
         pos.push(x + px, r ? h : -4, z + pz); uv.push(th * radius * 0.6, h);
-        if (a && r) { const p = base + (a - 1) * (rows + 1) + r - 1, q = p + rows + 1; idx.push(p, p + 1, q, q, p + 1, q + 1); }
+        if (a && r) { const p = (a - 1) * (rows + 1) + r - 1, q = p + rows + 1; idx.push(p, p + 1, q, q, p + 1, q + 1); }
       }
     }
+    const g = new BufferGeometry();
+    g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3));
+    g.setAttribute('aFace', new BufferAttribute(new Float32Array(uv), 2));
+    g.setIndex(idx);
+    g.computeVertexNormals();
+    parts.push(g);
   };
   const free = (x: number, z: number, r: number) => { track.project(x, z, -1, tp); return Math.hypot(x - track.x[tp.i], z - track.z[tp.i]) > r * 1.25 + 46; };
   for (let k = 0; k < 60; k++) {
@@ -321,12 +419,5 @@ export function buildPeaks(track: Track, material: Material): Mesh {
     const toSun = Math.atan2(x - cx, z - cz) - (track.def.theme.sunAzimuth * Math.PI) / 180, low = Math.abs(Math.atan2(Math.sin(toSun), Math.cos(toSun))) < 0.3;
     if (free(x, z, r)) peak(x, z, r, r * (low ? 0.5 : 0.95 + R() * 0.45));
   }
-  const g = new BufferGeometry();
-  g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3));
-  g.setAttribute('aFace', new BufferAttribute(new Float32Array(uv), 2));
-  g.setIndex(idx);
-  g.computeVertexNormals();
-  const m = new Mesh(g, material);
-  m.receiveShadow = true;
-  return m;
+  return clusters(parts, material);
 }

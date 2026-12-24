@@ -83,7 +83,7 @@ export interface Props { group: Group; boulders: { mesh: InstancedMesh; full: Bu
 
 export function buildProps(track: Track, terrain: Terrain, rocks: Rock[], rockMat: Material, solidMat: Material, leafMat: Material): Props {
   const group = new Group(), R = rng(21), L = track.length;
-  const variants = [0, 1, 2, 3].map((i) => boulder(i + 1, 5));
+  const variants = [0, 1, 2, 3].map((i) => boulder(i + 1, 4));
   const light = [0, 1, 2, 3].map((i) => boulder(i + 1, 2)), boulders: Props['boulders'] = [];
   const sector = (s: number) => Math.min(SECTORS - 1, Math.floor((mod(s, L) / L) * SECTORS));
 

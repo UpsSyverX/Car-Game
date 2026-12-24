@@ -13,8 +13,9 @@ export class Effects {
   readonly skids = new Skids();
   private readonly due = new Map<number, number>();
 
-  /** `paved`: the road itself gives no dust, only tyre smoke. */
-  constructor(private readonly terrain: Terrain, private readonly paved = false) {}
+  private readonly paved: boolean; private readonly muddy: boolean;
+  /** `biome` as in maps.ts: asphalt gives no dust, only tyre smoke; the swamp throws mud instead. */
+  constructor(private readonly terrain: Terrain, biome = 0) { this.paved = biome === 3; this.muddy = biome === 2; this.particles.breeze.value = this.muddy ? 0.1 : 1; }
 
   update(cars: readonly Car[], eye: Vector3, dt: number) {
     for (const c of cars) {
@@ -32,6 +33,9 @@ export class Effects {
         if (c.wet > 0.3) {
           this.particles.spawn(Puff.Spray, V.x, V.y, V.z, c.vel.x * 0.45 + rnd(3), 2 + Math.random() * 5 * k, c.vel.z * 0.45 + rnd(3), 0.35 + Math.random() * 0.45, 0.07, 0.34);
           this.particles.spawn(Puff.Spray, V.x, V.y, V.z, c.vel.x * 0.3 + rnd(4), 1 + Math.random() * 6 * k, c.vel.z * 0.3 + rnd(4), 0.3 + Math.random() * 0.5, 0.05, 0.2);
+        } else if (this.muddy) {
+          for (let n = 0; n < 2; n++) this.particles.spawn(Puff.Mud, V.x, V.y, V.z, c.vel.x * 0.4 + rnd(2.2), 1.5 + Math.random() * 4.5 * k, c.vel.z * 0.4 + rnd(2.2), 0.35 + Math.random() * 0.45, 0.028 + Math.random() * 0.035, 0.02);
+          if (Math.random() < 0.3) this.particles.spawn(Puff.Spray, V.x, V.y, V.z, c.vel.x * 0.35 + rnd(2), 0.8 + Math.random() * 2 * k, c.vel.z * 0.35 + rnd(2), 0.25 + Math.random() * 0.3, 0.06, 0.4);
         } else {
           const s = 0.5 + k * 0.7 + slide * 0.7;
           this.particles.spawn(Puff.Dust, V.x, V.y + 0.1, V.z, c.vel.x * 0.24 + rnd(1.6), 0.7 + Math.random() * 1.5, c.vel.z * 0.24 + rnd(1.6), 0.9 + Math.random() * 1.3 + slide * 0.5, 0.2, 0.75 + s * (0.7 + 0.8 * Math.random()));
@@ -63,6 +67,7 @@ export class Effects {
     this.cloud(c, 0.4 + strength);
   }
   cloud(c: Car, strength: number) {
+    if (this.muddy) { this.splash(c, strength * 0.4); return; }
     for (let i = 0; i < 5 + strength * 12; i++)
       this.particles.spawn(Puff.Dust, c.pos.x + rnd(1.3), c.pos.y + 0.2, c.pos.z + rnd(1.8), c.vel.x * 0.4 + rnd(3.4), 0.6 + Math.random() * 1.8, c.vel.z * 0.4 + rnd(3.4), 0.9 + Math.random(), 0.4, 1.6 + Math.random() * strength);
   }

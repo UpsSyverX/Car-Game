@@ -109,7 +109,7 @@ export class Game {
     const saved = store.get(slot) as QualityMode | null;
     this.quality = saved && (saved === 'auto' || (saved in PRESETS && (saved as string) !== 'mini')) ? saved : 'auto';
     const setQuality = (m: QualityMode) => { store.set(slot, m); this.setQuality(m); };
-    this.lab = new Lab(this.tech, () => {}, setQuality);
+    this.lab = new Lab(this.tech, () => void this.speedTest(), setQuality);
     this.screens = new Screens({
       race: () => { this.goFullscreen(); void this.busy(() => this.startRace()); }, resume: () => this.setPaused(false), restart: () => this.startRace(), quit: () => this.quit(),
       lab: () => this.lab.toggle(), demo: () => this.startDemo(), mute: () => this.audio.toggleMute(), quality: setQuality,
@@ -138,7 +138,7 @@ export class Game {
     document.addEventListener('touchmove', (e) => { if (e.touches.length > 1 && e.cancelable) e.preventDefault(); }, { passive: false });
     this.auto.onChange = () => { if (this.quality === 'auto') this.applyPreset(); };
     this.trim.onChange = () => this.resize();
-    this.fxScene.add(this.snowfall.mesh);
+    this.fxScene.add(this.snowfall.mesh); this.snowfall.mesh.renderOrder = 32;
 
     this.loadMap(this.rules.map);
     this.crew(this.soloField());
@@ -164,11 +164,12 @@ export class Game {
     lightWorld(this.renderer, this.world);
     this.pipeline.attach(this.world.shadows, this.world.planar);
     this.effects?.dispose();
-    this.effects = new Effects(this.world.terrain, this.world.def.biome === 3);
+    this.effects = new Effects(this.world.terrain, this.world.def.biome);
     this.world.scene.add(this.effects.skids.mesh);
     this.world.planar.skip.push(this.effects.skids.mesh);
-    this.fxScene.add(this.effects.particles.mesh);
-    this.snowfall.mesh.visible = this.world.def.biome === 1;
+    this.fxScene.add(this.effects.particles.mesh); this.effects.particles.mesh.renderOrder = 30;
+    this.snowfall.kind = this.world.def.biome === 1 ? 'snow' : this.world.def.biome === 2 ? 'rain' : null;
+    this.audio.rain = this.world.def.biome === 2;
     this.chase = new ChaseCamera(this.world.terrain, this.world.solid);
     if (this.preset) { const p = this.preset; this.preset = undefined!; this.usePreset(p); this.resize(); }
   }
@@ -185,7 +186,7 @@ export class Game {
     for (const v of this.views) world.scene.add(v.group);
     this.flames = new Flames(this.cars);
     (this.flames.mesh.material as Material).depthTest = this.preset?.lite ?? false;
-    this.fxScene.add(this.flames.mesh);
+    this.fxScene.add(this.flames.mesh); this.flames.mesh.renderOrder = 31;
     this.contact = new ContactShadows(this.cars);
     this.contact.mesh.visible = this.preset?.lite ?? false;
     world.scene.add(this.contact.mesh); world.planar.skip.push(this.contact.mesh);
@@ -443,7 +444,7 @@ this.alone = !fresh && g.players.length < 2;
   }
 
   // ---- quality -----------------------------------------------------------
-  setQuality(m: QualityMode) { this.quality = m; this.trim.scale = 1; this.applyPreset(); this.screens.setQuality(m); }
+  setQuality(m: QualityMode) { this.quality = m; this.trim.reset(); this.auto.reset(); this.applyPreset(); this.screens.setQuality(m); }
   private usePreset(p: Preset) {
     if (p === this.preset) return;
     this.preset = p;
@@ -549,6 +550,12 @@ this.alone = !fresh && g.players.length < 2;
 
   /** One rendered frame. `dt` is real time in seconds. */
   frame(dt: number) {
+    const began = performance.now();
+    this.advance(dt);
+    // This page's own code; the rest of a slow frame is the graphics chip.
+    this.last = performance.now() - began;
+  }
+  private advance(dt: number) {
     this.input.poll();
     this.fitScreen(dt);
     this.sampleFps(dt);
@@ -600,8 +607,9 @@ this.alone = !fresh && g.players.length < 2;
     for (const v of this.views) v.detail(cam.position, this.preset.lod);
     cam.getWorldDirection(this.ahead).setY(0).normalize();
     this.world.shadows.follow(cars[0].pos, this.ahead);
+    if (dt) this.world.tumbleweeds?.update(cars[0].pos, this.ahead, dt, time);
     // Text layout is dear on phones and nobody reads hundredths at 60 Hz.
-    if ((this.mode === 'race' || this.mode === 'countdown' || this.mode === 'waiting' || this.mode === 'finished') && ((this.hudWait -= dt) <= 0 || !dt)) {
+    if ((this.testing || this.mode === 'race' || this.mode === 'countdown' || this.mode === 'waiting' || this.mode === 'finished') && ((this.hudWait -= dt) <= 0 || !dt)) {
       this.hudWait = this.input.touch.active ? 0.09 : 0.03;
       this.hud.update(cars[0], race.entries[0], race.position(cars[0]), race.entries.filter((e) => e.dist > -1e4).length, race.laps, race.time);
     }
@@ -611,7 +619,7 @@ this.alone = !fresh && g.players.length < 2;
     this.audio.update(cars, this.eye, !this.frozen && this.mode !== 'menu');
     p.throttle = gas;
 
-    const demo = this.mode === 'demo' ? this.demo(dt) : null;
+    const demo = this.mode === 'demo' && !this.testing ? this.demo(dt) : null;
     this.pipeline.render({ renderer: this.renderer, scene: this.world.scene, fx: this.fxScene, camera: cam }, demo?.state ?? this.tech, demo?.wipe ?? null);
     this.effects.skids.afterRender();
   }
@@ -646,14 +654,59 @@ this.alone = !fresh && g.players.length < 2;
     return { state: upTo(k), wipe: { from: upTo(k - 1), to: upTo(k), at } };
   }
 
+  /**
+   * Runs the current view with one thing switched off at a time. Whatever makes the game faster when it is
+   * missing is what holds this device back. Drives by itself; takes about 25 seconds.
+   */
+  private testing = false;
+  private async speedTest() {
+    if (this.testing || this.group) return;
+    this.testing = true;
+    this.lab.root.hidden = true;
+    this.screens.show(null);
+    this.startDemo(); this.setMode('demo'); this.demoName.hidden = true;
+    const p = this.pipeline, W = this.world, own = { w: p.w, h: p.h }, draw = p.render, tech = { ...this.tech }, groups = [W.scenery.group, W.props.group];
+    const cars = this.views.slice(1).map((v) => v.group), size = (k: number) => p.resize(own.w * k, own.h * k), shadow = W.sun;
+    const rows: [string, () => void, () => void][] = [
+      ['Everything', () => {}, () => {}],
+      ['Half the resolution', () => size(0.5), () => size(1)],
+      ['No shadow map', () => { shadow.castShadow = false; }, () => { shadow.castShadow = true; }],
+      ['No plants and stones', () => groups.forEach((g) => { g.visible = false; }), () => groups.forEach((g) => { g.visible = true; })],
+      ['No other cars', () => { cars.forEach((g) => { g.visible = false; }); }, () => { cars.forEach((g) => { g.visible = true; }); }],
+      ['No bloom', () => { this.tech.bloom = false; }, () => { this.tech.bloom = tech.bloom; }],
+      ['No dust and flames', () => { this.fxScene.visible = false; }, () => { this.fxScene.visible = true; }],
+      ['No text on screen', () => { this.hud.root.hidden = true; this.app.classList.add('bare'); }, () => { this.app.classList.remove('bare'); }],
+      ['Nothing drawn', () => { p.render = () => {}; }, () => { p.render = draw; }],
+      ['Everything again', () => {}, () => {}],
+    ];
+    const raf = () => new Promise<number>(requestAnimationFrame), out: string[][] = [];
+    this.hud.root.hidden = false;
+    for (const [name, off, on] of rows) {
+      off();
+      this.hud.wait(`Speed test: ${name}`);
+      for (const end = performance.now() + 700; performance.now() < end; ) await raf();
+      let n = 0, own2 = 0; const t0 = performance.now(); let t = t0;
+      while (t - t0 < 1700) { await raf(); own2 += this.last; n++; t = performance.now(); }
+      on();
+      out.push([name, `${(n / ((t - t0) / 1000)).toFixed(0)} fps`, `${(own2 / n).toFixed(1)} ms code`]);
+    }
+    const v = W.scene; let verts = 0;
+    v.traverseVisible((o) => { const g = (o as { geometry?: { attributes: { position?: { count: number } } }; count?: number }).geometry; if (g?.attributes.position) verts += g.attributes.position.count * ((o as { count?: number }).count ?? 1); });
+    out.push(['', `${own.w}\u00d7${own.h}, ${this.quality}`, `${(verts / 1000).toFixed(0)}k points loaded`]);
+    this.testing = false; this.hud.wait('');
+    this.toMenu();
+    this.lab.showTest(out);
+  }
+  private last = 0;
+
   private sampleFps(dt: number) {
     this.fpsAcc += dt; this.fpsN++;
     if (this.fpsAcc > 0.5) {
       this.fps = this.fpsN / this.fpsAcc; this.fpsAcc = this.fpsN = 0;
       const p = this.quality === 'auto' ? this.auto.preset : this.quality;
-      this.lab.setInfo(`${p[0].toUpperCase() + p.slice(1)}, ${this.pipeline.w}\u00d7${this.pipeline.h}, ${Math.round(this.fps)} fps`);
+this.lab.setInfo(`${p[0].toUpperCase() + p.slice(1)}, ${this.pipeline.w}\u00d7${this.pipeline.h}, ${Math.round(this.fps)} fps`);
     }
-    if (document.hidden || !((this.mode === 'race' && !this.paused) || this.mode === 'demo')) return;
+    if (document.hidden || this.testing || !((this.mode === 'race' && !this.paused) || this.mode === 'demo')) return;
     if (this.quality === 'auto') this.auto.sample(dt);
     else if (this.input.touch.active) this.trim.sample(dt);
   }

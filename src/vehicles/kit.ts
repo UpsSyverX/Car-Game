@@ -2,7 +2,7 @@ import {
   BoxGeometry, BufferAttribute, BufferGeometry, CatmullRomCurve3, Color, CylinderGeometry, Euler,
   Matrix4, Quaternion, SphereGeometry, TorusGeometry, TubeGeometry, Vector3,
 } from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 /** Per-vertex material: one draw call covers paint, chrome, rubber and lamps. */
 export interface Finish {
@@ -107,7 +107,8 @@ export class Builder {
   }
 
   build(): BufferGeometry {
-    const g = mergeGeometries(this.parts)!;
+    // Share corners between triangles: a phone has to store every vertex of every frame, so each one counts.
+    const g = mergeVertices(mergeGeometries(this.parts)!, 1e-4);
     g.computeBoundingSphere();
     return g;
   }

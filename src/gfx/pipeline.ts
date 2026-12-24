@@ -151,9 +151,10 @@ export class Pipeline {
     U.uDepth.value = null;
     r.setRenderTarget(this.sceneRT);
     r.clear();
-    r.render(f.scene, f.camera);
-    if (this.preset.lite) r.render(f.fx, f.camera);
-    else this.compose(f, t);
+    if (this.preset.lite) {
+      // Effects join the scene for one single render: a second one would make a phone write out and reload its tiles.
+      f.scene.add(f.fx); r.render(f.scene, f.camera); f.scene.remove(f.fx);
+    } else { r.render(f.scene, f.camera); this.compose(f, t); }
     const hdr = this.preset.lite ? this.sceneRT.texture : this.comp.texture;
 
     if (t.bloom) this.bloom.render(this.pass, hdr, this.w, this.h);

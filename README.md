@@ -52,9 +52,9 @@ On a phone held upright the game lies on its side, so turn the phone. Where the 
 
 | Track | |
 |---|---|
-| Rust Canyon | Red rock, cracked mud, shallow water |
+| Rust Canyon | Red rock, cracked mud, cacti, bones and tumbleweed |
 | Frost Pass | A snowed-in mountain road. The frozen lakes have hardly any grip |
-| Mudvine | A dirt track through thick jungle, with fords |
+| Mudvine | A mud track through a jungle swamp, in the rain: fog on the pools, reeds, moss, frogs |
 | Silverstone | The British circuit, at 0.7 of real size. Redrawn from corner angles, radii and straights, so it is close to the real one but not a survey of it |
 
 Laps, top speed and the number of computer rivals can be set for every race. In the garage you choose the main paint (the rust stays) and the colour of your flag. Every car in a race flies another colour.
@@ -115,18 +115,17 @@ Each technique is its own file in `src/gfx/`:
 
 High renders up to 1.5x on high-density screens. Low draws the scene and effects into one target, uses shorter shaders and lighter models, and adds fog in the surface shaders.
 
-Phones have their own versions of all levels, built on that short path. The time saved goes into pixels:
+Phones have their own versions of all levels, built on that short path. What slows a phone down is less the number of pixels than the number of vertices, because its graphics chip stores all of them for every frame. So meshes share their corners, carry little per vertex, and stand in small groups that can be skipped. The time saved goes into resolution:
 
 | Phone | Low | Medium | High |
 |---|---|---|---|
-| Rendered on an iPhone 16 Pro (874 x 402 points) | 1136 x 523 | 1530 x 704 | 1967 x 905 |
+| Rendered on an iPhone 16 Pro (874 x 402 points) | 1311 x 603 | 1639 x 754 | 2043 x 940 |
 | Antialiasing | 4x MSAA | 4x MSAA | 4x MSAA |
 | Shadow map | 1024 | 1024 | 1536 |
-| Water | rim and sky | rim and sky | mirror at 35% size |
 
 The last pass sharpens while it scales up to the screen. Soft contact shadows and darker undersides stand in for ambient occlusion.
 
-**Auto** (the default) starts on Medium on phones and on Medium or High elsewhere, then changes resolution and level until the game holds 60 fps. Old phones can drop to a step below Low, without bloom and rim light. A level picked by hand on a phone keeps its look but gives up resolution when it would stutter. Auto measures only while driving, and gives the resolution back if a battery saver holds the page at 30 fps.
+**Auto** (the default) starts on Medium on phones and on Medium or High elsewhere and aims for 60 fps. When the game is too slow it trims the resolution once and checks whether that helped. If not, it gives the resolution back and draws less instead, down to a step below Low without bloom and rim light. A level picked by hand on a phone only ever gives up resolution, and only if that helps. Auto measures only while driving.
 
 ### Frame rate
 
@@ -140,7 +139,7 @@ npm run build
 node tools/fps.cjs
 ```
 
-The Graphics Lab also shows the live frame rate.
+The Graphics Lab also shows the live frame rate, and its **Speed test** switches off one thing at a time for 25 seconds. The line that gets faster names what holds the device back.
 
 ## Tools
 
