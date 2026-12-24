@@ -53,6 +53,7 @@ export class Builder {
 
   /** Box with bevelled edges, so every panel catches a highlight. */
   box(f: Finish, size: V3, pos: V3, rot: V3 = [0, 0, 0], bevel = 0.025): this {
+    if (!bevel) return this.add(new BoxGeometry(...size), f, pos, rot);
     return this.add(bevelBox(size, Math.min(bevel, Math.min(...size) * 0.35)), f, pos, rot);
   }
 
@@ -154,6 +155,24 @@ export function wheelGeometry(rim: Finish, spokes: number, knobs = 16): BufferGe
     for (let i = 0; i < spokes; i++) {
       const a = (i / spokes) * Math.PI * 2;
       b.box(i % 1 ? F.iron : rim, [0.07, 0.4, 0.13], [k * 0.5, Math.cos(a) * 0.32, Math.sin(a) * 0.32], [a, 0, 0], 0.02);
+    }
+  }
+  return b.build();
+}
+
+/** The same wheel with a fraction of the triangles, for cars in the distance and for phones. */
+export function simpleWheelGeometry(rim: Finish, spokes: number): BufferGeometry {
+  const b = new Builder(), side: V3 = [0, 0, Math.PI / 2];
+  b.cyl(F.rubber, 0.92, 0.96, [0, 0, 0], side, 18);
+  for (let i = 0; i < 16; i++) {
+    const a = ((i + 0.25) / 16) * Math.PI * 2;
+    b.box(F.rubber, [0.9, 0.15, 0.17], [0, Math.cos(a) * 0.93, Math.sin(a) * 0.93], [a, 0, 0], 0);
+  }
+  for (const k of [-1, 1]) {
+    b.cyl(rim, [0.56, 0.56], 0.05, [k * 0.47, 0, 0], side, 12);
+    for (let i = 0; i < spokes; i++) {
+      const a = (i / spokes) * Math.PI * 2;
+      b.box(rim, [0.07, 0.4, 0.13], [k * 0.5, Math.cos(a) * 0.32, Math.sin(a) * 0.32], [a, 0, 0], 0);
     }
   }
   return b.build();

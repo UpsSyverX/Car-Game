@@ -44,11 +44,25 @@ export class Pipeline {
       ${FOG_COMPOSITE}
       gl_FragColor = vec4(col, 1.0);
     }`);
-  private readonly output = passMaterial({ tHdr: { value: null }, tBloom: { value: null } }, /* glsl */ `
-    uniform sampler2D tHdr, tBloom;
+  private readonly output = passMaterial({ tHdr: { value: null }, tBloom: { value: null }, uRes: U.uRes, uFxaa: { value: 0 } }, /* glsl */ `
+    uniform sampler2D tHdr, tBloom; uniform vec2 uRes; uniform float uFxaa;
     ${ACES_GLSL}
+    vec3 tap(vec2 o) { return min(texture2D(tHdr, vUv + o / uRes).rgb, vec3(8.0)); }
+    float luma(vec3 c) { float l = dot(c, vec3(0.3, 0.59, 0.11)); return sqrt(l / (1.0 + l)); }
+    // FXAA for presets without multisampling: blur along the edge, judged on roughly display-like brightness.
+    vec3 fxaa(vec3 c) {
+      float nw = luma(tap(vec2(-1.0, 1.0))), ne = luma(tap(vec2(1.0))), sw = luma(tap(vec2(-1.0))), se = luma(tap(vec2(1.0, -1.0))), m = luma(min(c, vec3(8.0)));
+      float lo = min(m, min(min(nw, ne), min(sw, se))), hi = max(m, max(max(nw, ne), max(sw, se)));
+      if (hi - lo < max(0.03, hi * 0.11)) return c;
+      vec2 d = vec2(sw + se - nw - ne, nw + sw - ne - se);
+      d = clamp(d / (min(abs(d.x), abs(d.y)) + max((nw + ne + sw + se) * 0.03, 0.008)), -8.0, 8.0);
+      vec3 a = 0.5 * (tap(d * (1.0 / 3.0 - 0.5)) + tap(d * (2.0 / 3.0 - 0.5))), b = a * 0.5 + 0.25 * (tap(d * -0.5) + tap(d * 0.5));
+      float l = luma(b);
+      return l < lo || l > hi ? a : b;
+    }
     void main() {
       vec3 col = texture2D(tHdr, vUv).rgb;
+      if (uFxaa > 0.5) col = fxaa(col);
       if (uTBloom > 0.5) col += texture2D(tBloom, vUv).rgb * 0.13;
       if (uTAces > 0.5) col = aces(col);
       gl_FragColor = vec4(toSRGB(col) + dither(gl_FragCoord.xy), 1.0);
@@ -63,6 +77,7 @@ export class Pipeline {
     const depthTexture = new DepthTexture(1, 1, UnsignedIntType);
     depthTexture.minFilter = depthTexture.magFilter = NearestFilter;
     this.sceneRT = new WebGLRenderTarget(1, 1, { type: HalfFloatType, format: RGBAFormat, samples: p.msaa, depthTexture });
+    this.output.uniforms.uFxaa.value = +(p.msaa === 0);
     this.gtao.configure(p);
     this.fog.configure(p);
     this.bloom.configure(p.bloomLevels);

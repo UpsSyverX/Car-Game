@@ -296,6 +296,7 @@ export class Game {
     if (dt) this.flames.update(dt);
     cars.forEach((c, i) => uWakes.value[i].set(c.pos.x, c.pos.z, c.wet * Math.min(1, c.speed / 18), 0));
     this.world.updateLods(cam);
+    for (const v of this.views) v.detail(cam.position, this.preset.lod);
     cam.getWorldDirection(this.look).setY(0).normalize();
     this.world.shadows.follow(cars[0].pos, this.look);
     if (this.mode === 'race' || this.mode === 'countdown' || this.mode === 'finished')

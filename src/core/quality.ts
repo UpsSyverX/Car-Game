@@ -21,7 +21,7 @@ export interface Preset {
 }
 
 export const PRESETS: Record<PresetName, Preset> = {
-  low: { dpr: 1, scale: 0.8, msaa: 0, shadowSize: 1024, shadowTaps: 4, reflection: 0, aoSlices: 0, aoSteps: 0, fogSteps: 0, bloomLevels: 4, particles: 0.35, debris: 0.3, lod: 0.5, off: ['ao', 'planar'], shafts: false },
+  low: { dpr: matchMedia('(pointer: coarse)').matches ? 1.5 : 1, scale: 0.8, msaa: 0, shadowSize: 1024, shadowTaps: 4, reflection: 0, aoSlices: 0, aoSteps: 0, fogSteps: 0, bloomLevels: 4, particles: 0.35, debris: 0.3, lod: 0.5, off: ['ao', 'planar'], shafts: false },
   medium: { dpr: 1, scale: 1, msaa: 2, shadowSize: 1536, shadowTaps: 8, reflection: 0.35, aoSlices: 2, aoSteps: 3, fogSteps: 14, bloomLevels: 5, particles: 0.7, debris: 0.65, lod: 0.8, off: [], shafts: true },
   high: { dpr: 1.5, scale: 1, msaa: 4, shadowSize: 2048, shadowTaps: 12, reflection: 0.5, aoSlices: 3, aoSteps: 4, fogSteps: 24, bloomLevels: 6, particles: 1, debris: 1, lod: 1, off: [], shafts: true },
 };

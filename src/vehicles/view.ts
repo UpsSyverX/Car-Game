@@ -1,9 +1,9 @@
-import { Euler, Group, InstancedMesh, Matrix4, Mesh, MeshDepthMaterial, PlaneGeometry, Quaternion, Vector3, type Material } from 'three';
+import { BufferGeometry, Euler, Group, InstancedMesh, Matrix4, Mesh, MeshDepthMaterial, PlaneGeometry, Quaternion, Vector3, type Material } from 'three';
 import type { Car } from '../game/car';
 import { surface } from '../gfx/materials';
 import { commonUniforms } from '../gfx/tech';
 import { rng } from '../core/math';
-import { wheelGeometry } from './kit';
+import { simpleWheelGeometry, wheelGeometry } from './kit';
 
 const M = new Matrix4(), Q = new Quaternion(), P = new Vector3(), S = new Vector3(), E = new Euler();
 
@@ -11,13 +11,16 @@ const M = new Matrix4(), Q = new Quaternion(), P = new Vector3(), S = new Vector
 export class CarView {
   readonly group = new Group();
   private readonly wheels: InstancedMesh;
+  private readonly fullWheel: BufferGeometry; private readonly simpleWheel: BufferGeometry;
   readonly flag: Mesh | null = null;
   private readonly wind = { value: new Vector3() };
 
   constructor(readonly car: Car, mat: Material) {
     const body = new Mesh(car.spec.body(), mat);
     body.castShadow = body.receiveShadow = true;
-    this.wheels = new InstancedMesh(wheelGeometry(car.spec.rim, car.spec.spokes), mat, car.spec.wheels.length);
+    this.fullWheel = wheelGeometry(car.spec.rim, car.spec.spokes);
+    this.simpleWheel = simpleWheelGeometry(car.spec.rim, car.spec.spokes);
+    this.wheels = new InstancedMesh(this.fullWheel, mat, car.spec.wheels.length);
     this.wheels.castShadow = this.wheels.receiveShadow = true;
     this.wheels.frustumCulled = false;
     this.group.add(body, this.wheels);
@@ -27,6 +30,11 @@ export class CarView {
       this.group.add(this.flag);
     }
     this.update(0);
+  }
+
+  /** Chunky wheels only where their lugs can be seen. `lod` is the preset's distance factor. */
+  detail(eye: Vector3, lod: number) {
+    this.wheels.geometry = this.car.index && this.car.pos.distanceTo(eye) > (lod < 0.6 ? 0 : 34 * lod) ? this.simpleWheel : this.fullWheel;
   }
 
   update(dt: number) {
