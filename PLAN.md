@@ -1,4 +1,4 @@
-# RUSTLINE - build plan
+# SCRAPDASH - build plan
 
 A six-car, three-lap desert canyon race. Three.js + Vite + TypeScript, zero external assets.
 

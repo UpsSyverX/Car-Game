@@ -5,7 +5,7 @@ type Data = Record<string, unknown>;
 /** d: my own object. h: whose messages reach me directly. f: objects passed on for others. */
 type Wire = { d?: Data; h?: string[]; f?: Record<string, Data> };
 
-const APP = 'rustline-canyon-racing-1';
+const APP = 'scrapdash-racing-1';
 /** Only for the tests, and only on this computer: a local meeting point instead of the public ones. */
 const local = () => (['localhost', '127.0.0.1'].includes(location.hostname) ? new URLSearchParams(location.search).get('meet') : null);
 const plain = (v: unknown): v is Data => !!v && typeof v === 'object' && !Array.isArray(v);

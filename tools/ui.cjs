@@ -85,7 +85,7 @@ const tests = {
       r = await hold(0, 36, 260); ok(name + ': round, still down = reverse', r.v < -2, r.v.toFixed(1) + ' m/s');
       await touch('touchEnd', []); await frames(p, 2); r = await read(); ok(name + ': release', !r.steer && !r.gas && !r.brake);
       await p.tap('.t-pause'); await p.tap('text=Slider, auto gas >> visible=true'); await p.tap('text=Resume'); await frames(p, 60);
-      ok(name + ': slider picked and saved', await p.evaluate(() => game.input.touch.mode === 'slider' && localStorage.getItem('rustline.stick') === 'slider'));
+      ok(name + ': slider picked and saved', await p.evaluate(() => game.input.touch.mode === 'slider' && localStorage.getItem('scrapdash.stick') === 'slider'));
       ok(name + ': slider accelerates by itself', (await read()).gas === 1);
       await touch('touchStart', [P(0, 0)]); await touch('touchStart', [P(0, 0), D]); await touch('touchMove', [P(50, 0), D]); await settle(); await frames(p, 6); r = await read();
       ok(name + ': slider steers right while drifting', r.steer > 0.6 && r.drift);

@@ -105,7 +105,7 @@ export class Screens {
     this.summary = btn('', () => this.show('rules'), '.quiet.summary');
     const menu = el('section.screen.menu', { 'aria-label': 'Start page' },
       el('div.turn-hint', {}, 'Turn your phone sideways'),
-      el('header', {}, el('h1', {}, 'RUSTLINE'), el('nav', {}, btn('Garage', () => this.show('garage'), '.quiet'), btn('Settings', () => this.show('settings'), '.quiet'))),
+      el('header', {}, el('h1', {}, 'SCRAPDASH'), el('nav', {}, btn('Garage', () => this.show('garage'), '.quiet'), btn('Settings', () => this.show('settings'), '.quiet'))),
       el('div.bottom', {}, this.cards.root, el('div.row', {}, btn('Race', on.race, '.main'), btn('Play with friends', () => this.show('friends')), this.summary)));
 
     this.paints = swatches('Paint', PAINTS, (i) => this.setLook({ ...this.look, paint: i }, true));

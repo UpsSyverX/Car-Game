@@ -1,4 +1,4 @@
-# Rustline
+# Scrapdash
 
 A 3D racing game for the browser, built with Three.js, Vite and TypeScript. Race a rusty off-road buggy on four tracks, alone against computer drivers or with friends through a link. Every model, texture and sound is generated in code; there are no asset files.
 

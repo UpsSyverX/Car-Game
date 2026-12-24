@@ -112,7 +112,7 @@ function tyre(): G {
   return b.build();
 }
 /** What lies behind and what rolls ahead, per map: desert, snow, swamp, circuit. */
-const SETS: [() => G, () => G][] = [[cactus, tumbleweed], [snowman, snowBall], [stump, log], [cone, tyre]];
+export const SETS: [() => G, () => G][] = [[cactus, tumbleweed], [snowman, snowBall], [stump, log], [cone, tyre]];
 
 /** Everything the item cubes bring onto the road. */
 export class Toys {

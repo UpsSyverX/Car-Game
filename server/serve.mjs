@@ -46,4 +46,4 @@ setInterval(() => {
   }
   dirty.clear();
 }, 33);
-http.listen(port, () => console.log(`Rustline on http://localhost:${port}`));
+http.listen(port, () => console.log(`Scrapdash on http://localhost:${port}`));

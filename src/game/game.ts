@@ -4,6 +4,7 @@ import { GameAudio } from '../audio/audio';
 import { Input, type Action, type StickMode } from '../core/input';
 import { AutoQuality, PRESETS, type Preset, type QualityMode } from '../core/quality';
 import { ContactShadows } from '../fx/contact';
+import { portraits } from '../fx/portraits';
 import { Toys } from '../fx/toys';
 import { Effects } from '../fx/effects';
 import { Flames } from '../fx/flames';
@@ -207,7 +208,7 @@ export class Game {
     this.items = new Items(world.track, world.terrain, world.rocks);
     this.items.reset(this.cars.length);
     this.toys = new Toys(this.items, this.cars.length, world.def.biome, world.metalMany);
-    this.slot.biome = world.def.biome;
+    this.slot.dress(world.def.biome, portraits(this.renderer, world.def.biome));
     world.scene.add(this.toys.group); world.planar.skip.push(this.toys.group);
     for (const d of this.drivers) d.lures = rules.items ? this.items.lures : [];
     const mine = (c: Car) => c.index === 0 && this.mode !== 'menu', heard = (c: Car) => c.pos.distanceTo(this.eye) < 45;
@@ -217,7 +218,7 @@ export class Game {
       this.effects.cloud(c, 0.9);
       if (h.kind === 'trap' && world.def.biome === 3) this.effects.burst(c, 0.3);
       if (heard(c)) { this.audio.toy(world.def.biome, h.kind); }
-      if (mine(c) && c.spin > 0) { this.audio.spinOut(); this.chase.kick(0.5); this.hud.toast(TOYS[world.def.biome][h.kind][2]); }
+      if (mine(c) && c.spin > 0) { this.audio.spinOut(); this.chase.kick(0.5); this.hud.toast(TOYS[world.def.biome][h.kind][1]); }
     };
     this.items.onDrop = (d) => this.group?.drop(d);
     this.collisions.onRam = (a, b) => { this.effects.burst(b, 0.7); if (mine(b)) { this.audio.spinOut(); this.chase.kick(0.6); } else if (mine(a)) this.audio.boing(); };
