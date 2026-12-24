@@ -1,52 +1,65 @@
 import { store } from '../core/store';
-import { Scene, Vector3, WebGLRenderer, type Material } from 'three';
+import { Color, Scene, Vector3, WebGLRenderer, type Material } from 'three';
 import { GameAudio } from '../audio/audio';
 import { Input, type Action, type StickMode } from '../core/input';
 import { AutoQuality, PRESETS, type Preset, type QualityMode } from '../core/quality';
 import { Effects } from '../fx/effects';
 import { Flames } from '../fx/flames';
+import { Snowfall } from '../fx/snowfall';
 import { uWakes } from '../gfx/07-planar';
 import { Pipeline, type Wipe } from '../gfx/pipeline';
-import { initTechniques } from '../gfx/techniques';
+import { initTechniques, lightWorld } from '../gfx/techniques';
 import { TECHS, techState, U, type TechState } from '../gfx/tech';
+import { openNet, type Net } from '../net/channel';
+import { cleanCode, Group, newCode, openGroups, packCar } from '../net/group';
 import { Hud } from '../ui/hud';
 import { el } from '../ui/dom';
 import { Lab } from '../ui/lab';
-import { Screens } from '../ui/screens';
+import { Screens, type Look, type Panel } from '../ui/screens';
 import { touchControls } from '../ui/touch';
 import { PLAYER, RIVALS } from '../vehicles/cars';
 import { CarView } from '../vehicles/view';
+import { mapById, type MapId } from '../world/maps';
 import { World } from '../world/world';
 import { Driver } from './ai';
-import { Car } from './car';
+import { Car, type NetState } from './car';
 import { ChaseCamera } from './chase';
 import { Collisions } from './collide';
 import { Race } from './race';
-import { gridSlot, PLAYER_AUTO, RIVAL_SKILLS, rivalPower } from './setup';
+import { gridSlot, PLAYER_AUTO, RIVAL_SKILLS, rivalPower, RULES, safeRules, type Racer, type Rules } from './setup';
+import { FLAGS, freeFlags, PAINTS, pick } from './style';
 
-export type Mode = 'menu' | 'countdown' | 'race' | 'finished' | 'demo';
+/** `waiting`: on the grid of a group race while others still load. */
+export type Mode = 'menu' | 'waiting' | 'countdown' | 'race' | 'finished' | 'demo';
 const STEP = 1 / 120;
 const DEMO_BEAT = 3, WIPE_TIME = 1.1;
-
-/** How far from the road the desert goes on, metres. */
+/** How far from the road the open land goes on, metres. */
 const ROAM = 135;
+/** Seconds between messages to the group. */
+const SEND = 1 / 15;
+const title = (s: string) => s.charAt(0) + s.slice(1).toLowerCase();
 
 export class Game {
-  readonly world = new World();
-  readonly cars = [PLAYER, ...RIVALS].map((s, i) => new Car(s, i));
-  readonly drivers = this.cars.map((c, i) => new Driver(c, i ? RIVAL_SKILLS[i - 1] : PLAYER_AUTO, this.world.track, this.world.rocks));
-  readonly views = this.cars.map((c) => new CarView(c, this.world.metal));
-  readonly race = new Race(this.world.track);
-  readonly collisions = new Collisions([...this.world.rocks, ...this.world.props.posts]);
-  readonly effects = new Effects(this.world.terrain);
-  readonly flames = new Flames(this.cars);
+  // One map and the cars on it. Replaced when another map or another field of cars is chosen.
+  world!: World;
+  racers: Racer[] = [];
+  cars: Car[] = [];
+  drivers: Driver[] = [];
+  views: CarView[] = [];
+  race!: Race;
+  collisions!: Collisions;
+  effects!: Effects;
+  flames!: Flames;
+  chase!: ChaseCamera;
   readonly fxScene = new Scene();
-  readonly chase = new ChaseCamera(this.world.terrain, this.world.solid);
+  readonly snowfall = new Snowfall();
   readonly input = new Input();
   readonly audio = new GameAudio();
   readonly pipeline: Pipeline;
   readonly tech: TechState = techState(true);
   readonly auto = new AutoQuality();
+  /** Phones: also a preset picked by hand gives up resolution before it stutters. */
+  private readonly trim = new AutoQuality(true);
   readonly hud = new Hud();
   readonly lab: Lab;
   readonly screens: Screens;
@@ -55,6 +68,14 @@ export class Game {
   readonly uTime = U.uTime;
   mode: Mode = 'menu';
   paused = false;
+  rules: Rules;
+  look: Look;
+  group: Group | null = null;
+  private net: Net | null = null;
+  private raceId = '';
+  private waited = 0;
+  private sendWait = 0;
+  private panel: Panel | null = null;
   private quality: QualityMode;
   private preset!: Preset;
   private acc = 0;
@@ -64,23 +85,22 @@ export class Game {
   private fps = 0; private fpsAcc = 0; private fpsN = 0;
   private driftBank = 0;
   private resetWait = 0;
-  private record: number | null = Number(store.get('best')) || null;
   private readonly eye = new Vector3();
-  private readonly look = new Vector3();
+  private readonly ahead = new Vector3();
   private readonly touch;
+  private readonly tags = el('div.tags');
   private readonly wipeLine = el('div.wipe', { hidden: true });
   private readonly demoName = el('div.demo-name', { hidden: true });
-
   private readonly app: HTMLElement;
 
   constructor(readonly renderer: WebGLRenderer, ui: HTMLElement) {
     this.app = ui.parentElement!;
-    initTechniques(renderer, this.world);
-    this.pipeline = new Pipeline(renderer, this.world.shadows, this.world.planar);
-    for (const v of this.views) this.world.scene.add(v.group);
-    this.world.scene.add(this.effects.skids.mesh);
-    this.world.planar.skip.push(this.effects.skids.mesh);
-    this.fxScene.add(this.effects.particles.mesh, this.flames.mesh);
+    initTechniques(renderer);
+    this.pipeline = new Pipeline(renderer);
+    const parse = (k: string) => { try { return JSON.parse(store.get(k) ?? 'null') as unknown; } catch { return null; } };
+    this.rules = safeRules(parse('rules') ?? RULES);
+    const l = (parse('look') ?? {}) as Partial<Record<keyof Look, unknown>>;
+    this.look = { name: typeof l.name === 'string' ? l.name.slice(0, 16) : '', paint: pick(l.paint, PAINTS), flag: pick(l.flag, FLAGS) };
 
     // Phones start over on Auto once, because older choices predate the lighter renderer.
     const slot = matchMedia('(pointer: coarse)').matches ? 'quality.phone' : 'quality';
@@ -89,14 +109,17 @@ export class Game {
     const setQuality = (m: QualityMode) => { store.set(slot, m); this.setQuality(m); };
     this.lab = new Lab(this.tech, () => {}, setQuality);
     this.screens = new Screens({
-      start: () => { this.goFullscreen(); this.startRace(); }, resume: () => this.setPaused(false), restart: () => this.startRace(), quit: () => this.toMenu(),
+      race: () => { this.goFullscreen(); void this.busy(() => this.startRace()); }, resume: () => this.setPaused(false), restart: () => this.startRace(), quit: () => this.quit(),
       lab: () => this.lab.toggle(), demo: () => this.startDemo(), mute: () => this.audio.toggleMute(), quality: setQuality,
       stick: (m) => { store.set('stick', m); setStick(m); },
+      rules: (r) => this.setRules(r), look: (v) => this.setLook(v), view: (p) => this.view(p),
+      createGroup: () => void this.enterGroup(newCode()), joinGroup: (c) => void this.enterGroup(cleanCode(c)), leaveGroup: () => this.leaveGroup(),
+      startGroup: () => { this.goFullscreen(); this.group?.call(); }, backToGroup: () => this.backToGroup(),
     }, this.audio.muted);
     const setStick = (m: StickMode) => { this.input.touch.mode = m; this.app.classList.toggle('round', m === 'round'); this.screens.setStick(m); };
     setStick(store.get('stick') === 'slider' ? 'slider' : 'round');
     this.touch = touchControls(this.input, () => this.act('pause'), () => this.act('reset'));
-    ui.append(this.hud.root, this.touch, this.wipeLine, this.demoName, ...this.screens.root, this.lab.root);
+    ui.append(this.tags, this.hud.root, this.touch, this.wipeLine, this.demoName, ...this.screens.root, this.lab.root);
 
     this.input.onAction = (a) => this.act(a);
     const wake = () => this.audio.unlock();
@@ -104,11 +127,62 @@ export class Game {
     addEventListener('touchstart', () => { this.input.touch.active = true; this.app.classList.add('is-touch'); this.resize(); }, { once: true, passive: true });
     if (matchMedia('(pointer: coarse)').matches) { this.input.touch.active = true; this.app.classList.add('is-touch'); }
     document.addEventListener('visibilitychange', () => {
-      if (document.hidden && this.playing) this.setPaused(true);
+      if (document.hidden && this.playing && !this.group) this.setPaused(true);
       this.audio.suspend(document.hidden);
     });
     addEventListener('resize', () => this.resize());
+    this.auto.onChange = () => { if (this.quality === 'auto') this.applyPreset(); };
+    this.trim.onChange = () => this.resize();
+    this.fxScene.add(this.snowfall.mesh);
 
+    this.loadMap(this.rules.map);
+    this.crew(this.soloField());
+    this.setQuality(this.quality);
+    this.screens.setRules(this.rules);
+    this.screens.setLook(this.look);
+    this.toMenu();
+    // A shared link carries the group's code.
+    const invited = /^#room-([a-z0-9]{3,12})$/.exec(location.hash)?.[1];
+    if (invited) { this.screens.show('friends'); void this.enterGroup(invited); }
+    addEventListener('hashchange', () => { const c = /^#room-([a-z0-9]{3,12})$/.exec(location.hash)?.[1]; if (c && c !== this.group?.code && this.mode === 'menu') { this.screens.show('friends'); void this.enterGroup(c); } });
+  }
+
+  get playing() { return (this.mode === 'race' || this.mode === 'countdown') && !this.paused; }
+  private get record() { return Number(store.get(`best.${this.rules.map}.${this.rules.top}`)) || null; }
+
+  // ---- building ----------------------------------------------------------
+  loadMap(id: MapId) {
+    if (this.world?.def.id === id) return;
+    this.dropCars();
+    this.world?.dispose();
+    this.world = new World(mapById(id));
+    lightWorld(this.renderer, this.world);
+    this.pipeline.attach(this.world.shadows, this.world.planar);
+    this.effects?.dispose();
+    this.effects = new Effects(this.world.terrain, this.world.def.biome === 3);
+    this.world.scene.add(this.effects.skids.mesh);
+    this.world.planar.skip.push(this.effects.skids.mesh);
+    this.fxScene.add(this.effects.particles.mesh);
+    this.snowfall.mesh.visible = this.world.def.biome === 1;
+    this.chase = new ChaseCamera(this.world.terrain, this.world.solid);
+    if (this.preset) { const p = this.preset; this.preset = undefined!; this.usePreset(p); this.resize(); }
+  }
+  private dropCars() { for (const v of this.views) v.dispose(); this.flames?.dispose(); this.views = []; }
+
+  /** Put a field of cars on the map. Index 0 is the person at this machine. */
+  crew(racers: Racer[]) {
+    this.dropCars();
+    const { world, rules } = this;
+    this.racers = racers;
+    this.cars = racers.map((r, i) => { const c = new Car(r.spec, i); c.top = rules.top / 3.6; c.hold = world.def.grip; return c; });
+    this.drivers = racers.map((r, i) => new Driver(this.cars[i], r.kind === 'ai' ? RIVAL_SKILLS[r.skill ?? 0] : PLAYER_AUTO, world.track, world.rocks));
+    this.views = racers.map((r, i) => new CarView(this.cars[i], world.metal, r.paint, FLAGS[r.flag].color));
+    for (const v of this.views) world.scene.add(v.group);
+    this.flames = new Flames(this.cars);
+    (this.flames.mesh.material as Material).depthTest = this.preset?.lite ?? false;
+    this.fxScene.add(this.flames.mesh);
+    this.collisions = new Collisions(world.obstacles);
+    this.race = new Race(world.track, rules.laps);
     this.race.onLap = (e) => {
       if (e.car.index || this.mode === 'demo') return;
       this.audio.lap();
@@ -116,25 +190,160 @@ export class Game {
     };
     this.race.onFinish = (e) => { if (e.car.index === 0 && this.mode === 'race') this.finish(); };
     this.collisions.onNearMiss = (c, what) => {
+      if (c.net) return;
       c.addNitro(0.1);
-      if (c.index === 0 && this.mode === 'race') { this.hud.toast(what === 'car' ? 'Near miss' : 'Rock shave'); this.audio.chime(); }
+      if (c.index === 0 && this.mode === 'race') { this.hud.toast(what === 'car' ? 'Near miss' : 'Close shave'); this.audio.chime(); }
     };
-    this.auto.onChange = () => { if (this.quality === 'auto') this.applyPreset(); };
-    this.setQuality(this.quality);
-    this.toMenu();
+    this.tags.replaceChildren(...racers.map((r) => { const t = el('div', { hidden: true }, r.name); t.style.borderColor = '#' + new Color(FLAGS[r.flag].color).getHexString(); return t; }));
+  }
+  private soloField(): Racer[] {
+    const n = this.rules.rivals, flags = freeFlags([this.look.flag], n);
+    return [{ id: 'me', kind: 'me', name: 'You', spec: PLAYER, paint: PAINTS[this.look.paint].color, flag: this.look.flag, slot: n },
+      ...RIVALS.slice(0, n).map((spec, i): Racer => ({ id: 'ai' + i, kind: 'ai', name: title(spec.name), spec, flag: flags[i], slot: i, skill: i }))];
+  }
+  /** Same field seen from every machine; only the order differs, with oneself first. */
+  private groupField(g: Group): Racer[] {
+    const call = g.race!, people = new Map(g.players.map((p) => [p.id, p])), taken = [...people.values()].map((p) => p.flag), flags = freeFlags(taken, RIVALS.length);
+    const list = call.grid.map((id, slot): Racer => {
+      const k = /^ai(\d)$/.exec(id), p = people.get(id);
+      if (k) { const i = Number(k[1]) % RIVALS.length; return { id, kind: 'ai', name: title(RIVALS[i].name), spec: RIVALS[i], flag: flags[i], slot, skill: i }; }
+      return { id, kind: p?.me ? 'me' : 'net', name: p?.name ?? 'Driver', spec: PLAYER, paint: PAINTS[p?.paint ?? 0].color, flag: p?.flag ?? 0, slot };
+    });
+    return list.sort((a, b) => +(b.kind === 'me') - +(a.kind === 'me'));
+  }
+  /** Slow work with a word on screen first. */
+  private async busy(f: () => void) {
+    const need = this.world.def.id !== this.rules.map;
+    if (need) { this.screens.loading.hidden = false; await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 30))); }
+    try { f(); } finally { this.screens.loading.hidden = true; }
   }
 
-  get playing() { return (this.mode === 'race' || this.mode === 'countdown') && !this.paused; }
+  setRules(r: Rules) {
+    if (this.group) { if (this.group.leads) this.group.setRules(r); return; }
+    const field = r.rivals !== this.rules.rivals;
+    this.rules = r;
+    store.set('rules', JSON.stringify(r));
+    this.screens.setRules(r);
+    void this.busy(() => { if (this.world.def.id !== r.map || field) { this.loadMap(r.map); this.crew(this.soloField()); this.grid(); } });
+  }
+  setLook(l: Look) {
+    this.look = l;
+    store.set('look', JSON.stringify(l));
+    this.group?.setLook({ ...l, name: l.name || 'Driver' });
+    if (this.racers[0] && this.mode === 'menu') { Object.assign(this.racers[0], { paint: PAINTS[l.paint].color, flag: l.flag }); this.views[0].repaint(PAINTS[l.paint].color, FLAGS[l.flag].color); }
+  }
+
+  // ---- friends -----------------------------------------------------------
+  private view(p: Panel | null) {
+    this.panel = p;
+    if (p !== 'friends') return;
+    if (this.group) { this.drawGroup(); return; }
+    this.screens.drawFriends({ busy: 'Connecting' });
+    void openNet().then((n) => {
+      if (n && n !== this.net) { this.net = n; n.lobby.onChange(() => { if (this.panel === 'friends' && !this.group && !this.joining) this.screens.drawFriends({ open: openGroups(n) }); }); }
+      if (this.panel === 'friends' && !this.group && !this.joining) this.screens.drawFriends(n ? { open: openGroups(n) } : { problem: NO_NET });
+    });
+  }
+  private joining = false;
+  private async enterGroup(code: string) {
+    if (!code || this.joining || this.group) return;
+    this.joining = true;
+    this.panel = 'friends';
+    this.screens.drawFriends({ busy: 'Connecting' });
+    try {
+      const net = this.net ?? (await openNet());
+      if (!net) { this.screens.drawFriends({ problem: NO_NET }); return; }
+      const g = await Group.join(net, code, { ...this.rules }, { ...this.look, name: this.look.name || 'Driver' });
+      this.group = g;
+      if (g.myLook.flag !== this.look.flag) { this.screens.setLook({ ...this.look, flag: g.myLook.flag }); this.setLook({ ...this.look, flag: g.myLook.flag }); }
+      g.onChange = () => this.onGroup();
+      location.hash = 'room-' + code;
+      this.screens.setShared(true);
+      this.onGroup();
+    } catch { this.screens.drawFriends({ problem: 'Could not join that group. Try again in a moment.' }); } finally { this.joining = false; }
+  }
+  private drawGroup() {
+    const g = this.group!, base = document.querySelector<HTMLMetaElement>('meta[name="share-url"]')?.content;
+    this.screens.setRules(g.rules);
+    this.screens.drawGroup(g, `${base || location.href.split('#')[0]}#room-${g.code}`);
+  }
+  private onGroup() {
+    const g = this.group;
+    if (!g) return;
+    if (g.lost) { const racing = this.mode !== 'menu'; this.leaveGroup(); if (!racing) this.screens.drawFriends({ problem: 'The connection to the group was lost.' }); return; }
+    const call = g.race;
+    if (call && call.id !== this.raceId && call.grid.includes(g.me?.id ?? '')) { this.raceId = call.id; void this.toGrid(call.id); }
+    if (this.panel === 'friends' && this.mode === 'menu') this.drawGroup();
+  }
+  private async toGrid(id: string) {
+    const g = this.group!;
+    this.rules = { ...g.race!.rules };
+    this.screens.show(null); this.lab.root.hidden = true;
+    await this.busy(() => { this.loadMap(this.rules.map); this.crew(this.groupField(g)); this.grid(); });
+    if (this.group !== g || g.race?.id !== id) return;
+    this.setMode('waiting'); this.waited = 0;
+    g.loaded(id);
+  }
+  leaveGroup() {
+    this.group?.leave(); this.group = null; this.raceId = '';
+    if (location.hash) location.hash = '';
+    this.screens.setShared(false);
+    this.rules = safeRules(JSON.parse(store.get('rules') ?? 'null') ?? RULES);
+    this.screens.setRules(this.rules);
+    if (this.mode !== 'menu') this.toMenu();
+    else { this.view(this.panel); void this.busy(() => { this.loadMap(this.rules.map); this.crew(this.soloField()); this.grid(); }); }
+  }
+  backToGroup() {
+    this.group?.leaveRace();
+    if (this.group?.leads) this.group.endRace();
+    this.toMenu(); this.screens.show('friends');
+  }
+  /** Pass news between the group and the cars here. */
+  private exchange(dt: number) {
+    const g = this.group;
+    if (!g || !this.raceId || this.mode === 'menu') return;
+    if (this.mode === 'waiting') {
+      this.waited += dt;
+      const away = g.players.filter((p) => g.race?.grid.includes(p.id) && p.loaded !== this.raceId);
+      if (g.leads && (g.ready || this.waited > 25)) g.go();
+      if (g.race?.id === this.raceId && g.race.go) { this.count = 4; this.setMode('countdown'); }
+      else this.hud.wait(away.length ? `Waiting for ${away.map((p) => p.name).join(', ')}` : 'Waiting');
+    }
+    // Their distance is as old as the message; bring it up to now, or two cars side by side both feel ahead.
+    const reach = (n: NetState) => n.dist + Math.hypot(n.vx, n.vz) * Math.min(0.4, Math.max(0, performance.now() / 1000 - n.at + 0.05));
+    const aiHere = g.leads, players = new Map(g.players.map((p) => [p.id, p]));
+    this.racers.forEach((r, i) => {
+      const c = this.cars[i];
+      if (r.kind === 'me') return;
+      if (r.kind === 'net') {
+        const p = players.get(r.id), gone = !p || (p.inRace !== this.raceId && this.mode !== 'waiting' && this.mode !== 'countdown');
+        this.views[i].group.visible = !gone;
+        if (gone) { c.net = { ...PARKED, at: performance.now() / 1000 }; this.race.report(c, -1e5, null, null); return; }
+        c.net = p.car ?? c.net ?? this.hold(c);
+        if (this.mode !== 'countdown' && this.mode !== 'waiting') this.race.report(c, reach(c.net), p.finish?.race === this.raceId ? p.finish.time : null, p.finish?.best ?? null);
+      } else if (aiHere) { if (c.net) { c.net = null; this.drivers[i].reset(); } }
+      else { const k = Number(r.id.slice(2)); c.net = g.ai.cars[k] ?? c.net ?? this.hold(c); if (this.mode === 'race' || this.mode === 'finished') this.race.report(c, reach(c.net), g.ai.finish[k] ?? null, null); }
+    });
+    if (this.mode === 'waiting' || (this.sendWait -= dt) > 0) return;
+    this.sendWait = SEND;
+    const pack = (i: number) => { const c = this.cars[i], k = c.controls; return packCar({ x: c.pos.x, y: c.pos.y, z: c.pos.z, yaw: c.yaw, pitch: c.pitch, roll: c.roll, vx: c.vel.x, vy: c.vel.y, vz: c.vel.z, steer: c.steer, boost: c.boosting, drift: c.drifting, brake: c.braking, gas: k.throttle > 0.1, nitro: c.nitro, dist: this.race.entries[i].dist }); };
+    const bots = this.racers.map((r, i) => ({ r, i })).filter(({ r }) => r.kind === 'ai').sort((a, b) => (a.r.id < b.r.id ? -1 : 1));
+    g.send(pack(0), aiHere && bots.length ? bots.map(({ i }) => pack(i)) : null, aiHere ? bots.map(({ i }) => this.race.entries[i].finish) : null);
+  }
+  /** Stand-in state for a car nobody has reported yet. */
+  private hold(c: Car) { return { x: c.pos.x, y: c.pos.y, z: c.pos.z, yaw: c.yaw, pitch: 0, roll: 0, vx: 0, vy: 0, vz: 0, steer: 0, boost: false, drift: false, brake: false, gas: false, nitro: 0, dist: this.race.entries[c.index]?.dist ?? 0, at: performance.now() / 1000 }; }
 
   // ---- state -------------------------------------------------------------
   private grid() {
-    const { track, terrain } = this.world;
+    const { world } = this, { track, terrain } = world;
     this.cars.forEach((c, i) => {
-      const g = gridSlot(i);
-      c.place(track, terrain, g.s, g.lat);
+      const g = gridSlot(this.racers[i].slot);
+      c.net = null;
+      c.place(track, terrain, g.s, Math.sign(g.lat) * Math.min(Math.abs(g.lat), track.def.road - 2.6));
       c.nitro = i ? 0.3 : 0.35; c.power = 1; c.events.land = 0;
       Object.assign(c.controls, { throttle: 0, brake: 0, steer: 0, drift: false, nitro: false });
-      this.drivers[i].reset(g.lat - track.line[c.track.i]);
+      this.drivers[i].reset(c.track.lat - track.line[c.track.i]);
+      this.views[i].group.visible = true;
     });
     this.race.start(this.cars);
     this.collisions.reset();
@@ -143,7 +352,7 @@ export class Game {
     this.chase.snap(this.cars[0]);
     this.driftBank = this.acc = 0;
     // Let the springs settle before anyone looks.
-    for (let k = 0; k < 90; k++) for (const c of this.cars) c.step(STEP, track, terrain, this.world.solid);
+    for (let k = 0; k < 90; k++) for (const c of this.cars) c.step(STEP, track, terrain, world.solid);
     for (const c of this.cars) c.events.land = 0;
   }
 
@@ -153,10 +362,22 @@ export class Game {
     this.hud.root.hidden = m === 'menu' || m === 'demo' || m === 'finished';
     this.touch.hidden = !this.input.touch.active || !(m === 'race' || m === 'countdown');
     this.demoName.hidden = this.wipeLine.hidden = m !== 'demo';
+    this.tags.hidden = !this.group || m === 'menu';
+    if (m !== 'waiting') this.hud.wait('');
   }
 
-  toMenu() { this.grid(); this.setMode('menu'); this.screens.show('menu'); }
-  startRace() { this.grid(); this.count = 4; this.setMode('countdown'); this.screens.show(null); }
+  toMenu() {
+    // After a group race the start page shows one's own car alone again.
+    if (this.racers.some((r) => r.kind === 'net')) this.crew(this.soloField());
+    this.grid(); this.setMode('menu'); this.screens.show('menu');
+  }
+  private quit() { if (this.group) this.backToGroup(); else this.toMenu(); }
+  startRace() {
+    if (this.group) return;
+    this.loadMap(this.rules.map);
+    this.crew(this.soloField());
+    this.grid(); this.count = 4; this.setMode('countdown'); this.screens.show(null); this.lab.root.hidden = true;
+  }
   startDemo() { this.grid(); this.demoTime = 0; this.setMode('demo'); this.screens.show(null); this.lab.root.hidden = true; }
 
   private finish() {
@@ -165,10 +386,14 @@ export class Game {
     this.audio.lap();
     this.setMode('finished');
     this.hud.root.hidden = false;
-    if (this.record === null || best < this.record) { this.record = best; store.set('best', String(best)); }
+    this.oldRecord = this.record;
+    if (this.oldRecord === null || best < this.oldRecord) store.set(`best.${this.rules.map}.${this.rules.top}`, String(best));
+    this.group?.finished(e.finish!, best);
     this.drivers[0].reset(this.cars[0].track.lat - this.world.track.line[this.cars[0].track.i]);
   }
+  private oldRecord: number | null = null;
 
+  /** In a group nobody can stop the race: the menu opens, the car rolls on. */
   setPaused(p: boolean) {
     if (this.mode !== 'race' && this.mode !== 'countdown') return;
     this.paused = p;
@@ -176,20 +401,24 @@ export class Game {
     this.touch.hidden = p || !this.input.touch.active;
     this.screens.show(p ? 'pause' : null);
   }
+  private get frozen() { return this.paused && !this.group; }
 
   act(a: Action) {
+    const typing = document.activeElement instanceof HTMLInputElement;
+    if (typing && a !== 'pause') return;
     if (a === 'pause') {
       if (this.mode === 'demo') this.toMenu();
+      else if (this.mode === 'menu') { if (this.screens.current !== 'menu') this.screens.show('menu'); }
       else this.setPaused(!this.paused);
     } else if (a === 'reset') { if (this.mode === 'race' && !this.paused && this.resetWait <= 0) this.resetCar(this.cars[0]); }
     else if (a === 'lab') { if (this.mode !== 'demo') this.lab.toggle(); }
-    else if (a === 'demo') { if (this.mode === 'demo') this.toMenu(); else this.startDemo(); }
+    else if (a === 'demo') { if (this.mode === 'demo') this.toMenu(); else if (!this.group) this.startDemo(); }
     else if (a === 'mute') this.screens.setMuted(this.audio.toggleMute());
   }
 
   private resetCar(c: Car) {
     const { track, terrain } = this.world, L = track.length;
-    // After a cut across the desert, back to where the course was left.
+    // After a cut across the land, back to where the course was left.
     const e = this.race.entries[c.index];
     let s = e.off ? e.lastS : c.track.s, lat = track.line[track.index(s)];
     // Step back until nobody is parked on the spot.
@@ -202,19 +431,22 @@ export class Game {
   }
 
   // ---- quality -----------------------------------------------------------
-  setQuality(m: QualityMode) { this.quality = m; this.applyPreset(); this.screens.setQuality(m); }
+  setQuality(m: QualityMode) { this.quality = m; this.trim.scale = 1; this.applyPreset(); this.screens.setQuality(m); }
+  private usePreset(p: Preset) {
+    if (p === this.preset) return;
+    this.preset = p;
+    this.pipeline.configure(p);
+    this.world.configure(p);
+    this.world.shadows.configure(p);
+    this.effects.particles.density = p.particles;
+    this.effects.particles.limit = p.lite ? 700 : 3000;
+    this.snowfall.amount = p.lite ? 0.35 : 1;
+    // Without a depth texture the effects are hidden by the ordinary depth test.
+    for (const m of [this.effects.particles.mesh, this.flames.mesh, this.snowfall.mesh]) (m.material as Material).depthTest = p.lite;
+  }
   private applyPreset() {
-    const name = this.quality === 'auto' ? this.auto.preset : this.quality, p = PRESETS[name];
-    if (p !== this.preset) {
-      this.preset = p;
-      this.pipeline.configure(p);
-      this.world.configure(p);
-      this.world.shadows.configure(p);
-      this.effects.particles.density = p.particles;
-      this.effects.particles.limit = p.lite ? 700 : 3000;
-      // Without a depth texture the effects are hidden by the ordinary depth test.
-      for (const m of [this.effects.particles.mesh, this.flames.mesh]) (m.material as Material).depthTest = p.lite;
-    }
+    const p = PRESETS[this.quality === 'auto' ? this.auto.preset : this.quality];
+    this.usePreset(p);
     this.lab.setQuality(this.quality, p.off);
     this.resize();
   }
@@ -227,7 +459,7 @@ export class Game {
     this.input.touch.turned = turned;
     this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(w, h, false);
-    const k = dpr * this.preset.scale * (this.quality === 'auto' ? this.auto.scale : 1);
+    const k = dpr * this.preset.scale * (this.quality === 'auto' ? this.auto.scale : this.input.touch.active ? this.trim.scale : 1);
     this.pipeline.resize(w * k, h * k);
     this.chase.camera.aspect = w / h;
     this.chase.camera.updateProjectionMatrix();
@@ -243,12 +475,15 @@ export class Game {
   // ---- simulation --------------------------------------------------------
   /** Advance the game by one fixed step. */
   step(dt: number) {
-    const { track, terrain } = this.world, { cars, race } = this, t = race.time;
-    const moving = this.mode !== 'menu' && this.mode !== 'countdown';
+    const { track, terrain, solid } = this.world, { cars, race } = this, t = race.time;
+    const moving = this.mode === 'race' || this.mode === 'finished' || this.mode === 'demo', now = performance.now() / 1000;
     this.resetWait -= dt;
+    // Computer cars stay near the best placed person.
+    const lead = this.group ? Math.max(...this.racers.map((r, i) => (r.kind === 'ai' ? -Infinity : race.entries[i].dist))) : race.entries[0].dist;
     cars.forEach((c, i) => {
+      if (c.net) { c.follow(dt, now, track, terrain); return; }
       if (moving) {
-        if (i === 0 && this.mode === 'race') this.input.read(c.controls);
+        if (i === 0 && this.mode === 'race') { if (this.paused) Object.assign(c.controls, { throttle: 0, brake: 0, steer: 0, drift: false, nitro: false }); else this.input.read(c.controls); }
         else {
           this.drivers[i].step(dt, cars, t);
           if (this.drivers[i].wantsReset) this.resetCar(c);
@@ -258,11 +493,11 @@ export class Game {
         this.revving = c.controls.throttle;
         c.controls.throttle = c.controls.brake = 0; c.controls.nitro = c.controls.drift = false;
       }
-      if (i) c.power = rivalPower(RIVAL_SKILLS[i - 1].pace, race.entries[i].dist - race.entries[0].dist);
-      c.step(dt, track, terrain, this.world.solid);
+      if (this.racers[i].kind === 'ai') c.power = rivalPower(RIVAL_SKILLS[this.racers[i].skill ?? 0].pace, race.entries[i].dist - lead);
+      c.step(dt, track, terrain, solid);
     });
     this.collisions.step(cars, dt);
-    if (moving) for (const c of cars) if (Math.abs(c.track.lat) > ROAM) { this.resetCar(c); if (!c.index) this.hud.toast('Back on the road'); }
+    if (moving) for (const c of cars) if (!c.net && Math.abs(c.track.lat) > ROAM) { this.resetCar(c); if (!c.index) this.hud.toast('Back on the road'); }
     if (moving) race.step(dt);
     this.handleEvents(dt);
   }
@@ -286,14 +521,15 @@ export class Game {
     this.input.poll();
     this.sampleFps(dt);
     const step = Math.min(dt, 0.1);
-    if (!this.paused) {
+    this.exchange(dt);
+    if (!this.frozen) {
       this.modeTime += step;
       if (this.mode === 'countdown') this.countdown();
       if (this.mode === 'finished') this.showResults();
       this.acc += step;
       while (this.acc >= STEP) { this.acc -= STEP; U.uTime.value += STEP; this.step(STEP); }
     }
-    this.present(this.paused ? 0 : step);
+    this.present(this.frozen ? 0 : step);
   }
 
   private countdown() {
@@ -301,7 +537,7 @@ export class Game {
     if (this.modeTime < 0.5 || n === this.count) return;
     this.count = n;
     if (n > 0) { this.hud.tick(String(n)); this.audio.beep(false); }
-    else { this.hud.tick('GO'); this.audio.beep(true); this.setMode('race'); }
+    else { const open = this.paused; this.hud.tick('GO'); this.audio.beep(true); this.setMode('race'); if (open) this.setPaused(true); }
   }
 
   private hudWait = 0;
@@ -309,15 +545,15 @@ export class Game {
   private showResults() {
     if (this.modeTime < 2.2) return;
     const s = this.screens;
-    if (s.results.hidden) { this.hud.root.hidden = true; s.show('results'); this.resultsAt = 0; }
-    if (this.modeTime > this.resultsAt) { this.resultsAt = this.modeTime + 0.5; s.fillResults(this.race, this.record); }
+    if (s.current !== 'results') { this.hud.root.hidden = true; s.show('results'); this.resultsAt = 0; }
+    if (this.modeTime > this.resultsAt) { this.resultsAt = this.modeTime + 0.5; s.fillResults(this.race, this.racers, this.oldRecord); }
   }
 
   /** Update everything visible and draw. */
   present(dt: number) {
     const { cars, chase, race } = this, time = U.uTime.value;
-    this.views.forEach((v, i) => { v.update(dt); if (!this.paused) v.group.position.addScaledVector(cars[i].vel, this.acc); });
-    if (this.mode === 'menu') chase.orbit(cars[0].pos, time);
+    this.views.forEach((v, i) => { v.update(dt); if (!this.frozen) v.group.position.addScaledVector(cars[i].vel, this.acc); });
+    if (this.mode === 'menu') chase.orbit(cars[0].pos, time, this.panel === 'garage');
     else if (dt || this.mode === 'countdown') chase.chase(cars[0], this.views[0].group.position, time, dt);
     const cam = chase.camera;
     cam.updateMatrixWorld();
@@ -325,25 +561,37 @@ export class Game {
     this.effects.update(cars, this.eye, dt);
     this.effects.particles.flush();
     if (dt) this.flames.update(dt);
-    cars.forEach((c, i) => uWakes.value[i].set(c.pos.x, c.pos.z, c.wet * Math.min(1, c.speed / 18), 0));
+    uWakes.value.forEach((w, i) => { const c = cars[i]; if (c) w.set(c.pos.x, c.pos.z, c.wet * Math.min(1, c.speed / 18), 0); else w.set(0, 0, 0, 0); });
     for (const v of this.views) v.group.updateMatrixWorld(true);
     this.world.updateLods(cam);
     for (const v of this.views) v.detail(cam.position, this.preset.lod);
-    cam.getWorldDirection(this.look).setY(0).normalize();
-    this.world.shadows.follow(cars[0].pos, this.look);
+    cam.getWorldDirection(this.ahead).setY(0).normalize();
+    this.world.shadows.follow(cars[0].pos, this.ahead);
     // Text layout is dear on phones and nobody reads hundredths at 60 Hz.
-    if ((this.mode === 'race' || this.mode === 'countdown' || this.mode === 'finished') && ((this.hudWait -= dt) <= 0 || !dt)) {
+    if ((this.mode === 'race' || this.mode === 'countdown' || this.mode === 'waiting' || this.mode === 'finished') && ((this.hudWait -= dt) <= 0 || !dt)) {
       this.hudWait = this.input.touch.active ? 0.09 : 0.03;
-      this.hud.update(cars[0], race.entries[0], race.position(cars[0]), cars.length, race.laps, race.time);
+      this.hud.update(cars[0], race.entries[0], race.position(cars[0]), race.entries.filter((e) => e.dist > -1e4).length, race.laps, race.time);
     }
+    if (this.group && !this.tags.hidden) this.nameTags();
     const p = cars[0].controls, gas = p.throttle;
     if (this.mode === 'countdown') p.throttle = this.revving;
-    this.audio.update(cars, this.eye, !this.paused && this.mode !== 'menu');
+    this.audio.update(cars, this.eye, !this.frozen && this.mode !== 'menu');
     p.throttle = gas;
 
     const demo = this.mode === 'demo' ? this.demo(dt) : null;
     this.pipeline.render({ renderer: this.renderer, scene: this.world.scene, fx: this.fxScene, camera: cam }, demo?.state ?? this.tech, demo?.wipe ?? null);
     this.effects.skids.afterRender();
+  }
+
+  /** Names over other people's cars. */
+  private nameTags() {
+    const cam = this.chase.camera, w = parseFloat(this.app.style.width), h = parseFloat(this.app.style.height);
+    this.racers.forEach((r, i) => {
+      const t = this.tags.children[i] as HTMLElement, v = TAG.copy(this.views[i].group.position), d = v.distanceTo(cam.position);
+      v.y += 3.3; v.project(cam);
+      t.hidden = r.kind !== 'net' || !this.views[i].group.visible || v.z > 1 || d > 140 || Math.abs(v.x) > 1.1;
+      if (!t.hidden) t.style.transform = `translate(${((v.x * 0.5 + 0.5) * w).toFixed(1)}px, ${((0.5 - v.y * 0.5) * h).toFixed(1)}px) translate(-50%, -100%)`;
+    });
   }
 
   /** Demo mode: one technique every three seconds, revealed by a vertical wipe. */
@@ -372,6 +620,12 @@ export class Game {
       const p = this.quality === 'auto' ? this.auto.preset : this.quality;
       this.lab.setInfo(`${p[0].toUpperCase() + p.slice(1)}, ${this.pipeline.w}\u00d7${this.pipeline.h}, ${Math.round(this.fps)} fps`);
     }
-    if (this.quality === 'auto' && !document.hidden && ((this.mode === 'race' && !this.paused) || this.mode === 'demo')) this.auto.sample(dt);
+    if (document.hidden || !((this.mode === 'race' && !this.paused) || this.mode === 'demo')) return;
+    if (this.quality === 'auto') this.auto.sample(dt);
+    else if (this.input.touch.active) this.trim.sample(dt);
   }
 }
+const TAG = new Vector3();
+/** Where cars of people who left are kept. */
+const PARKED = { x: 0, y: -400, z: 0, yaw: 0, pitch: 0, roll: 0, vx: 0, vy: 0, vz: 0, steer: 0, boost: false, drift: false, brake: false, gas: false, nitro: 0, dist: -1e5 };
+const NO_NET = 'Other players cannot be reached from here. You need to be signed in and invited to this page; after that, reload and try again.';

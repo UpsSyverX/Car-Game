@@ -46,7 +46,8 @@ export class AutoQuality {
   private began = { level: 0, ceiling: 0 };
   onChange: () => void = () => {};
 
-  constructor() {
+  /** `fixed`: only the resolution moves, the preset stays what the person picked. */
+  constructor(private readonly fixed = false) {
     const touch = matchMedia('(pointer: coarse)').matches;
     this.ceiling = touch ? 1 : 3;
     this.floor = touch ? 0 : 1;
@@ -70,8 +71,8 @@ export class AutoQuality {
       this.before = fps;
       if (this.useless >= 2) { this.capped = true; this.useless = this.before = 0; this.scale = 1; Object.assign(this, this.began); this.onChange(); return; }
       if (this.scale > 0.72 && fps > 34) this.scale = Math.max(0.7, this.scale - 0.12);
-      else if (this.level > this.floor) { this.level--; this.scale = 1; this.ceiling = this.level; }
-      else if (this.scale > 0.56) this.scale -= 0.14;
+      else if (!this.fixed && this.level > this.floor) { this.level--; this.scale = 1; this.ceiling = this.level; }
+      else if (this.scale > (this.fixed ? 0.46 : 0.56)) this.scale -= 0.14;
       else return;
       this.onChange();
     } else {
@@ -79,7 +80,7 @@ export class AutoQuality {
       if (fps <= 57 || ++this.good < 5) return;
       this.good = 0;
       if (this.scale < 1) this.scale = Math.min(1, this.scale + 0.12);
-      else if (this.level < this.ceiling) this.level++;
+      else if (!this.fixed && this.level < this.ceiling) this.level++;
       else return;
       this.onChange();
     }

@@ -28,7 +28,7 @@ export class Skids {
         void main() {
           float a = clamp(1.0 - (uTime - vI.x) / 14.0, 0.0, 1.0) * vI.z;
           if (uTNoise > 0.5) a *= smoothstep(1.0, 0.55, abs(vI.y));
-          gl_FragColor = vec4(uTRough > 0.5 ? vec3(0.055, 0.025, 0.014) : vec3(0.42, 0.21, 0.12), a * 0.6);
+          gl_FragColor = vec4(uTRough > 0.5 ? uRut : mix(uRut, uDust[0], 0.5), a * 0.6);
         }`,
     }));
     this.mesh.frustumCulled = false;

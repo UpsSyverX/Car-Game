@@ -1,6 +1,6 @@
 # Rustline
 
-A 3D desert racing game for the browser, built with Three.js, Vite and TypeScript. Three laps of a closed red rock canyon in a rusty teal buggy, against five other machines, starting from sixth place. Every model, texture and sound is generated in code; there are no asset files.
+A 3D racing game for the browser, built with Three.js, Vite and TypeScript. Race a rusty off-road buggy on four tracks, alone against computer drivers or with friends through a link. Every model, texture and sound is generated in code; there are no asset files.
 
 ![The start straight, all effects on](docs/race.jpg)
 
@@ -40,6 +40,30 @@ You can leave the road. Loose ground beside it is about half as fast, and where 
 
 On a phone held upright the game lies on its side, so turn the phone. Where the browser allows it, Start race also goes fullscreen.
 
+## Tracks
+
+![Frost Pass, Mudvine and Silverstone](docs/maps.jpg)
+
+| Track | |
+|---|---|
+| Rust Canyon | Red rock, cracked mud, shallow water |
+| Frost Pass | A snowed-in mountain road. The frozen lakes have hardly any grip |
+| Mudvine | A dirt track through thick jungle, with fords |
+| Silverstone | The British circuit, at 0.7 of real size. Redrawn from corner angles, radii and straights, so it is close to the real one but not a survey of it |
+
+Laps, top speed and the number of computer rivals can be set for every race. In the garage you choose the main paint (the rust stays) and the colour of your flag. Every car in a race flies another colour.
+
+## Playing with friends
+
+**Play with friends** opens a group. Send the link, or read out the five-letter code. The player who has been in the group longest leads it: they pick the track, laps, top speed and rivals, and start the race. If they leave, the next one takes over, also in the middle of a race. Up to eight cars start.
+
+There are two ways to connect, and the game picks the one that is there:
+
+- **As a Claude artifact:** through the page's `room` capability. Players must be signed in to Claude and invited to the artifact by its owner. A public link alone is not enough.
+- **On your own computer or server:** `npm run build`, then `npm run play`, and open `http://<address>:8080` on every device. `server/serve.mjs` serves the game and passes messages on.
+
+Each machine drives its own car and keeps its own time; the leader's machine also drives the computer cars. Nobody checks the times that others report, so this is for playing with people you trust. The code is in `src/net/`.
+
 ## Graphics
 
 **G** opens the Graphics Lab, with a switch for each technique plus All off and All on. **V** starts demo mode: the car drives itself and the techniques come on one by one, every three seconds, behind a vertical wipe.
@@ -72,12 +96,12 @@ Each technique is its own file in `src/gfx/`:
 | Ambient occlusion | off | 2 x 3 samples | 3 x 4 samples |
 | Water | sky colour only | mirror at 35% size | mirror at 50% size |
 | Fog | height fog, no shafts | 14 steps | 24 steps |
-| Peak draw calls | 192 | 401 | 403 |
-| Peak triangles | 0.4 M | 1.1 M | 1.2 M |
+| Peak draw calls, Rust Canyon | 192 | 401 | 403 |
+| Peak triangles, Rust Canyon | 0.4 M | 1.1 M | 1.2 M |
 
 High renders up to 1.5x on high-density screens. Low is built for phones: it draws the scene and effects into one target, uses shorter shaders and lighter models, and adds fog in the surface shaders.
 
-**Auto** (the default) uses Low on touch devices and adjusts the resolution. Phones that still cannot keep up get a lighter step below Low, without bloom and rim light. Elsewhere it starts on Medium or High, then changes resolution and preset until the game holds 60 fps. It measures only while driving, and gives the resolution back if a battery saver holds the page at 30 fps.
+**Auto** (the default) uses Low on touch devices and adjusts the resolution. Phones that still cannot keep up get a lighter step below Low, without bloom and rim light. Elsewhere it starts on Medium or High, then changes resolution and preset until the game holds 60 fps. A preset picked by hand on a phone keeps its look but gives up resolution when it would stutter. Auto measures only while driving, and gives the resolution back if a battery saver holds the page at 30 fps.
 
 ### Frame rate
 
@@ -99,9 +123,10 @@ These need [Playwright](https://playwright.dev), which is not a dependency of th
 
 | Command | |
 |---|---|
-| `node tools/sim.mjs` | Races six computer drivers without a browser and prints the lap times (no Playwright needed) |
+| `node tools/sim.mjs` | Races six computer drivers without a browser and on every track and prints the lap times (no Playwright needed) |
 | `node tools/play.cjs <dir>` | Plays a full race with real key events, from the menu to the results and restart |
 | `node tools/shot.cjs <dir> <scenes> <techniques> <preset>` | Repeatable screenshots |
 | `PORT=5173 node tools/ui.cjs <dir>` | Checks the Lab, demo mode, gamepad, touch and presets against a running dev server |
+| `node tools/multi.cjs <dir>` | A group race between three browsers over the relay |
 | `node tools/fps.cjs` | Frame rate of each preset |
 | `PORT=5173 node tools/cost.cjs <preset>` | Drawing cost on a phone-sized screen, to compare two versions of the code |

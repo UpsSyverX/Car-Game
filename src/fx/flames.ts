@@ -56,6 +56,8 @@ export class Flames {
     this.level = cars.map(() => 0);
   }
 
+  dispose() { this.mesh.removeFromParent(); this.mesh.geometry.dispose(); (this.mesh.material as ShaderMaterial).dispose(); this.mesh.dispose(); }
+
   update(dt: number) {
     let k = 0;
     this.cars.forEach((c, i) => {

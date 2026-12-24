@@ -7,10 +7,12 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "play": "node server/serve.mjs"
   },
   "dependencies": {
-    "three": "^0.188.0"
+    "three": "^0.188.0",
+    "ws": "^8.23.4"
   },
   "devDependencies": {
     "@types/three": "^0.188.0",

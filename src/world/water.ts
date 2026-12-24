@@ -1,5 +1,5 @@
 import { BufferAttribute, BufferGeometry, Mesh, ShaderMaterial, type IUniform } from 'three';
-import { COMMON_GLSL, commonUniforms } from '../gfx/tech';
+import { BIOME, COMMON_GLSL, commonUniforms } from '../gfx/tech';
 import { SKY_GLSL } from './sky';
 import type { Terrain } from './terrain';
 import type { Track } from './track';
@@ -17,14 +17,14 @@ export function buildWater(track: Track, terrain: Terrain): Mesh {
       if (id === undefined) {
         ids.set(k, (id = pos.length / 3));
         pos.push(x, 0, z);
-        depth.push(-terrain.height(x, z));
+        depth.push(-terrain.ground(x, z));
       }
       return id;
     };
     const x0 = Math.round(c.x), z0 = Math.round(c.z);
     for (let a = -R; a < R; a += step) for (let b = -R; b < R; b += step) {
       const x = x0 + a, z = z0 + b;
-      if (Math.min(terrain.height(x, z), terrain.height(x + step, z), terrain.height(x, z + step), terrain.height(x + step, z + step)) > 0.02) continue;
+      if (Math.min(terrain.ground(x, z), terrain.ground(x + step, z), terrain.ground(x, z + step), terrain.ground(x + step, z + step)) > 0.02) continue;
       track.project(x, z, -1, p);
       if (Math.abs(p.lat) > track.wall(p.i, p.lat) + 6) continue;
       const v = [vert(x, z), vert(x + step, z), vert(x, z + step), vert(x + step, z + step)];
@@ -46,12 +46,17 @@ export function buildWater(track: Track, terrain: Terrain): Mesh {
         gl_Position = vClip;
       }`,
     fragmentShader: /* glsl */ `
+      #define BIOME ${BIOME}
       ${COMMON_GLSL} ${SKY_GLSL}
       varying float vDepth; varying vec3 vWPos; varying vec4 vClip;
       ${WATER_HOOK.pars}
       void main() {
         if (vDepth < 0.0) discard;
-        vec3 col = vec3(0.30, 0.62, 0.66);
+        #if BIOME == 1
+          vec3 col = vec3(0.66, 0.84, 0.95);
+        #else
+          vec3 col = vec3(0.30, 0.62, 0.66);
+        #endif
         float alpha = 0.9;
         if (vDepth < 0.05) col = vec3(0.86, 0.93, 0.88);
         ${WATER_HOOK.body}

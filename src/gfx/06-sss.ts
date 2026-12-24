@@ -19,7 +19,7 @@ export const sssModule: SurfaceModule = {
           // How much sun reaches the cloth at all: cliffs and other cars still shade it.
           float open = 1.0;
           if (uTShadow > 0.5) open = farShadow(vWPos);
-          vec3 dye = pow(max(base, vec3(0.0)), vec3(0.72)) * vec3(1.55, 0.72, 0.42);
+          vec3 dye = pow(max(base, vec3(0.0)), vec3(0.72)) * vec3(1.35, 0.95, 0.68);
           outgoingLight += dye * uSunColor * open * folds * weave * (behind * 0.10 + through * 0.24);
         }`,
     },

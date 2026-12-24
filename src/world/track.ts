@@ -1,34 +1,9 @@
 import { CatmullRomCurve3, Vector3 } from 'three';
+import type { MapDef } from './maps';
 import { clamp, knots, mod, noise1, noise2, rng, smoothstep } from '../core/math';
 
-/** Centreline control points (x, z). Index 0 is the start line, heading +z towards the sun. */
-const CONTROL: [number, number][] = [
-  [0, -150], [0, -30], [2, 80], [30, 180], [112, 238], [206, 222], [262, 150], [300, 66],
-  [372, 2], [452, 16], [520, 62], [596, 34], [606, -48], [548, -100], [466, -96], [404, -150],
-  [420, -238], [372, -306], [286, -290], [256, -206], [196, -170], [140, -216], [150, -312], [120, -400], [34, -390], [2, -290],
-];
-
-/** Fraction of the lap -> value. Y is the road height; water sits at y = 0. */
-const ELEVATION = [
-  [0.0, 1.4], [0.045, 0.45], [0.09, 0.4], [0.15, 2.2], [0.24, 6], [0.32, 9], [0.39, 3], [0.44, 0.45],
-  [0.48, 0.45], [0.56, 7], [0.63, 11], [0.7, 6], [0.745, 0.5], [0.79, 0.5], [0.87, 5], [0.94, 2.6],
-] as const;
-/** Cliff height left and right. Below zero there is no cliff: the land is open. */
-const HEIGHT_L = [
-  [0.0, 13], [0.05, 22], [0.1, 26], [0.16, 18], [0.24, 34], [0.31, 46], [0.38, 34], [0.44, 24],
-  [0.5, -4], [0.54, -16], [0.61, -18], [0.65, 6], [0.72, 40], [0.8, 44], [0.88, 24], [0.95, 14],
-] as const;
-const HEIGHT_R = [
-  [0.0, 24], [0.045, 26], [0.075, 6], [0.095, -9], [0.17, -10], [0.205, 6], [0.27, 38], [0.34, 44], [0.41, 20],
-  [0.47, 30], [0.525, 9], [0.56, -16], [0.625, -18], [0.68, 22], [0.75, 38], [0.82, 32], [0.9, 38], [0.96, 28],
-] as const;
 /** Free ground between the edge of the road and the foot of the cliffs, metres. */
 export const SHOULDER = 7;
-const WIDTH = [
-  [0.0, 17], [0.06, 19], [0.12, 21], [0.22, 17], [0.3, 13.5], [0.37, 15], [0.45, 21], [0.55, 24],
-  [0.64, 22], [0.72, 14.5], [0.8, 16], [0.9, 15],
-] as const;
-
 export interface WaterPatch { s: number; lat: number; halfLen: number; halfWid: number }
 
 export interface TrackPos {
@@ -57,15 +32,17 @@ export class Track {
   readonly line: Float32Array; readonly speed: Float32Array;
   readonly curv: Float32Array;
   readonly water: WaterPatch[];
-  readonly archS: number;
+  /** Centre and half size of the ground plan. */
+  readonly bounds: { cx: number; cz: number; hx: number; hz: number };
+  readonly archS: number | null;
 
-  constructor() {
-    const curve = new CatmullRomCurve3(CONTROL.map(([x, z]) => new Vector3(x, 0, z)), true, 'centripetal');
+  constructor(readonly def: MapDef) {
+    const curve = new CatmullRomCurve3(def.control.map(([x, z]) => new Vector3(x, 0, z)), true, 'centripetal');
     const n = (this.n = Math.round(curve.getLength()));
     const pts = curve.getSpacedPoints(n).slice(0, n);
     let X = Float64Array.from(pts, (p) => p.x), Z = Float64Array.from(pts, (p) => p.z);
     // Relax the spline so curvature changes gradually.
-    for (let k = 0; k < 170; k++) {
+    for (let k = 0; k < def.relax; k++) {
       const A = new Float64Array(n), B = new Float64Array(n);
       for (let i = 0; i < n; i++) {
         const a = (i + n - 1) % n, b = (i + 1) % n;
@@ -92,33 +69,33 @@ export class Track {
 
     for (let i = 0; i < n; i++) {
       const t = i / n, s = i * this.ds;
-      this.y[i] = knots(ELEVATION, t);
+      this.y[i] = knots(def.elevation, t);
       // Noise is evaluated on a circle so that it closes on itself.
       const c = Math.cos(t * Math.PI * 2) * 14, d = Math.sin(t * Math.PI * 2) * 14;
-      const w = knots(WIDTH, t);
-      this.wL[i] = w + noise2(c + 9, d) * 2.2;
-      this.wR[i] = w + noise2(c, d + 40) * 2.2;
-      this.hL[i] = knots(HEIGHT_L, t) * (1 + 0.22 * noise2(c * 2 + 3, d * 2));
-      this.hR[i] = knots(HEIGHT_R, t) * (1 + 0.22 * noise2(c * 2, d * 2 + 70));
+      const w = knots(def.width, t);
+      const vary = def.biome === 3 ? 0 : 2.2;
+      this.wL[i] = w + noise2(c + 9, d) * vary;
+      this.wR[i] = w + noise2(c, d + 40) * vary;
+      this.hL[i] = (def.cliffL ? knots(def.cliffL, t) : -20) * (1 + 0.22 * noise2(c * 2 + 3, d * 2));
+      this.hR[i] = (def.cliffR ? knots(def.cliffR, t) : -20) * (1 + 0.22 * noise2(c * 2, d * 2 + 70));
       const j = (i + 6) % n, h = (i + n - 6) % n;
       const cross = this.tx[h] * this.tz[j] - this.tz[h] * this.tx[j];
       this.curv[i] = Math.asin(clamp(cross, -1, 1)) / (12 * this.ds);
       void s;
     }
     // Crests to jump from, on the open side of the lap.
-    for (const [at, rise, half] of [[0.545, 1.5, 11], [0.6, 1.9, 12], [0.885, 1.2, 10]] as const) {
+    for (const [at, rise, half] of def.crests) {
       const c = Math.round(at * n);
       for (let k = -30; k <= 30; k++) {
         const v = k < 0 ? smoothstep(-half * 1.7, 0, k) : 1 - smoothstep(0, half, k);
         this.y[mod(c + k, n)] += rise * v;
       }
     }
-    this.water = [
-      { s: 0.071 * len, lat: 4.5, halfLen: 34, halfWid: 8.5 },
-      { s: 0.462 * len, lat: -4, halfLen: 36, halfWid: 11 },
-      { s: 0.768 * len, lat: 1.5, halfLen: 30, halfWid: 8 },
-    ];
-    this.archS = 0.325 * len;
+    const lo = (a: Float32Array) => a.reduce((p, q) => Math.min(p, q)), hi = (a: Float32Array) => a.reduce((p, q) => Math.max(p, q));
+    const [x0, x1, z0, z1] = [lo(this.x), hi(this.x), lo(this.z), hi(this.z)];
+    this.bounds = { cx: (x0 + x1) / 2, cz: (z0 + z1) / 2, hx: (x1 - x0) / 2, hz: (z1 - z0) / 2 };
+    this.water = def.water.map(([at, lat, halfLen, halfWid]) => ({ s: at * len, lat, halfLen, halfWid }));
+    this.archS = def.arch === undefined ? null : def.arch * len;
     this.buildLine();
   }
 
@@ -134,7 +111,7 @@ export class Track {
         const i = ix(k);
         const mx = (px(k - 1) + px(k + 1)) / 2 - this.x[i], mz = (pz(k - 1) + pz(k + 1)) / 2 - this.z[i];
         const want = -mx * this.tz[i] + mz * this.tx[i];
-        o[k] = clamp(o[k] + (want - o[k]) * 0.9, -6.5, 6.5);
+        o[k] = clamp(o[k] + (want - o[k]) * 0.9, -this.def.line, this.def.line);
       }
     }
     for (let i = 0; i < n; i++) {
@@ -154,7 +131,7 @@ export class Track {
       if (da > Math.PI) da -= Math.PI * 2;
       if (da < -Math.PI) da += Math.PI * 2;
       const k = Math.abs(da) / (g * this.ds);
-      this.speed[i] = Math.min(90, Math.sqrt(LINE_GRIP / Math.max(k, 1e-4)));
+      this.speed[i] = Math.min(90, Math.sqrt((LINE_GRIP * Math.min(1.1, 0.4 + 0.6 * this.def.grip)) / Math.max(k, 1e-4)));
     }
     for (let pass = 0; pass < 2; pass++)
       for (let i = n - 1; i >= 0; i--) {
@@ -230,12 +207,12 @@ export function placeRocks(track: Track, seed = 11): Rock[] {
     for (const side of [-1, 1]) {
       const w = track.wall(i, side);
       const gate = s < 40 || s > track.length - 70;
-      if (R() < 0.42) {
+      if (R() < 0.42 * track.def.rocks) {
         // Rubble at the foot of the wall.
         const r = 0.5 + R() * R() * 2.2;
         add(s + R() * 5, side * (w + SHOULDER - 0.6 - R() * 1.8), r);
       }
-      if (!gate && R() < 0.05 && w > 14) {
+      if (!gate && R() < 0.05 * track.def.rocks && w > 14) {
         const r = 0.7 + R() * 0.9, lat = side * (9.5 + R() * (w - 12.5));
         if (Math.abs(lat - track.line[i]) > 5.5) add(s, lat, r);
       }

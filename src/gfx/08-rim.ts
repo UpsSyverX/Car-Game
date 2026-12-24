@@ -16,7 +16,7 @@ export const rimModule: SurfaceModule = {
           float open = 0.4;
           if (uTShadow < 0.5 || farShadow(vWPos) > 0.5) open = 1.0;
           float mass = smoothstep(0.1, 0.5, sNor.y * 0.5 + 0.6);
-          outgoingLight += vec3(1.0, 0.56, 0.27) * edge * (0.42 + 2.1 * sunSide) * up * open * mass * (rough > 0.9 ? 0.45 : 1.0);
+          outgoingLight += uSunColor * vec3(0.118, 0.097, 0.083) * edge * (0.42 + 2.1 * sunSide) * up * open * mass * (rough > 0.9 ? 0.45 : 1.0);
         }`,
     },
   },

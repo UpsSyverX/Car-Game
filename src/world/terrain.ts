@@ -13,8 +13,8 @@ export class Terrain {
   readonly nx: number; readonly nz: number;
   readonly cell = CELL;
   readonly h: Float32Array;
-  private readonly lat: Float32Array;
-  private readonly line: Float32Array;
+  /** Per cell: offset from the centre, offset from the racing line, distance along the lap, curvature. */
+  private readonly info: Float32Array;
 
   constructor(private readonly track: Track) {
     let ax = Infinity, bx = -Infinity, az = Infinity, bz = -Infinity;
@@ -28,46 +28,56 @@ export class Terrain {
     this.nx = Math.ceil((bx + pad - this.x0) / size) * CHUNK + 1;
     this.nz = Math.ceil((bz + pad - this.z0) / size) * CHUNK + 1;
     const N = this.nx * this.nz;
-    this.h = new Float32Array(N); this.lat = new Float32Array(N); this.line = new Float32Array(N);
+    this.h = new Float32Array(N); this.info = new Float32Array(N * 4);
     this.fill();
   }
 
   private fill() {
-    const { track, nx, nz } = this, stride = 5, m = Math.ceil(track.n / stride);
-    const out = { i: 0, s: 0, lat: 0 };
-    for (let r = 0; r < nz; r++)
-      for (let c = 0; c < nx; c++) {
-        const x = this.x0 + c * CELL, z = this.z0 + r * CELL;
+    const { track, nx, nz } = this, { land, ice, road } = track.def, B = 16, stride = 4;
+    const out = { i: 0, s: 0, lat: 0 }, near: number[] = [];
+    // Blocks first: only road samples that can be nearest somewhere in the block are tried for its cells.
+    for (let br = 0; br < nz; br += B) for (let bc = 0; bc < nx; bc += B) {
+      const mx = this.x0 + (bc + B / 2) * CELL, mz = this.z0 + (br + B / 2) * CELL, reach = B * CELL * 1.5;
+      let least = Infinity;
+      for (let i = 0; i < track.n; i += stride) least = Math.min(least, Math.hypot(mx - track.x[i], mz - track.z[i]));
+      near.length = 0;
+      if (least < 90 + reach) for (let i = 0; i < track.n; i += stride) if (Math.hypot(mx - track.x[i], mz - track.z[i]) < least + reach) near.push(i);
+      for (let r = br; r < Math.min(nz, br + B); r++) for (let c = bc; c < Math.min(nx, bc + B); c++) {
+        const x = this.x0 + c * CELL, z = this.z0 + r * CELL, id = r * nx + c;
+        const wild = Math.max(0.8, land.base + land.amp * fbm2(x * 0.011, z * 0.011, 4) + (land.amp > 1 ? 0.35 * Math.sin(x * 0.12 + z * 0.05 + 3 * noise2(x * 0.02, z * 0.02)) : 0));
         let best = Infinity, bi = 0;
-        for (let k = 0; k < m; k++) {
-          const i = k * stride, dx = x - track.x[i], dz = z - track.z[i], d = dx * dx + dz * dz;
-          if (d < best) { best = d; bi = i; }
-        }
-        const id = r * nx + c, dist = Math.sqrt(best);
-        const wild = Math.max(0.8, 3.2 + 3.4 * fbm2(x * 0.011, z * 0.011, 4) + 0.35 * Math.sin(x * 0.12 + z * 0.05 + 3 * noise2(x * 0.02, z * 0.02)));
-        if (dist > 90) {
+        for (const i of near) { const dx = x - track.x[i], dz = z - track.z[i], d = dx * dx + dz * dz; if (d < best) { best = d; bi = i; } }
+        if (best > 90 * 90) {
           const edge = Math.min(c, r, nx - 1 - c, nz - 1 - r) * CELL;
           this.h[id] = 1 + (wild - 1) * smoothstep(0, 60, edge);
-          this.lat[id] = 99; this.line[id] = 99;
+          this.info[id * 4] = this.info[id * 4 + 1] = 99;
           continue;
         }
         track.project(x, z, bi, out);
         const i = out.i, lat = out.lat, a = Math.abs(lat), w = track.wall(i, lat);
         const wet = track.waterMask(out.s, lat);
         const rough = smoothstep(4, 14, a);
-        const bumps = (0.1 + 0.16 * rough) * fbm2(x * 0.16, z * 0.16, 2) + 0.05 * noise2(x * 0.45, z * 0.45);
-        // Sand piles up towards the walls.
-        const bank = 0.013 * Math.max(0, a - 7.5) ** 2;
+        const bumps = ((0.1 + 0.16 * rough) * fbm2(x * 0.16, z * 0.16, 2) + 0.05 * noise2(x * 0.45, z * 0.45)) * land.bumps;
+        // Sand or snow piles up away from the road.
+        const bank = land.bank * Math.max(0, a - road + 0.5) ** 2;
         let h = track.y[i] + bumps * (1 - wet) + Math.min(bank, 4) * (1 - wet * 0.9);
         h = h * (1 - wet) + wet * -0.32 + wet * bumps * 0.25;
         h = Math.max(h, wet > 0.02 ? -0.4 : 0.16);
         const k = smoothstep(w + 4, w + 42, a);
         this.h[id] = h * (1 - k) + wild * k;
-        this.lat[id] = lat; this.line[id] = lat - track.line[i];
+        this.info.set([lat, lat - track.line[i], out.s, track.curv[i]], id * 4);
       }
+    }
+    this.hard = ice;
   }
 
-  height(x: number, z: number): number {
+  /** What wheels stand on: the ground, or the ice above a frozen pond. */
+  height(x: number, z: number): number { const h = this.ground(x, z); return this.hard && h < 0 ? 0 : h; }
+  /** Frozen maps only: how much of the spot is ice, 0..1. */
+  ice(x: number, z: number): number { return this.hard ? clamp(-this.ground(x, z) / 0.1, 0, 1) : 0; }
+  private hard = false;
+
+  ground(x: number, z: number): number {
     const fx = clamp((x - this.x0) / CELL, 0, this.nx - 1.001), fz = clamp((z - this.z0) / CELL, 0, this.nz - 1.001);
     const c = Math.floor(fx), r = Math.floor(fz), u = fx - c, v = fz - r, i = r * this.nx + c, h = this.h;
     // Same diagonal split as the mesh.
@@ -112,21 +122,21 @@ export class Terrain {
     const g = new BufferGeometry();
     g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3));
     g.setAttribute('normal', new BufferAttribute(new Float32Array(pos.length).map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
-    g.setAttribute('aTrack', new BufferAttribute(new Float32Array((pos.length / 3) * 2).fill(99), 2));
+    g.setAttribute('aTrack', new BufferAttribute(new Float32Array((pos.length / 3) * 4).map((_, i) => (i % 4 < 2 ? 99 : 0)), 4));
     g.setIndex(idx);
     return g;
   }
 
   private chunk(c0: number, r0: number, step: number, ox: number, oz: number): BufferGeometry {
     const m = CHUNK / step + 1, skirt = m * 4;
-    const pos = new Float32Array((m * m + skirt) * 3), nor = new Float32Array(pos.length), tr = new Float32Array((m * m + skirt) * 2);
+    const pos = new Float32Array((m * m + skirt) * 3), nor = new Float32Array(pos.length), tr = new Float32Array((m * m + skirt) * 4);
     const H = (c: number, r: number) => this.h[clamp(r, 0, this.nz - 1) * this.nx + clamp(c, 0, this.nx - 1)];
     const put = (v: number, i: number, j: number, drop: number) => {
       const c = c0 + i * step, r = r0 + j * step, id = r * this.nx + c;
       pos[v * 3] = this.x0 + c * CELL - ox; pos[v * 3 + 1] = this.h[id] - drop; pos[v * 3 + 2] = this.z0 + r * CELL - oz;
       const dx = H(c - 1, r) - H(c + 1, r), dz = H(c, r - 1) - H(c, r + 1), l = Math.hypot(dx, 2 * CELL, dz);
       nor[v * 3] = dx / l; nor[v * 3 + 1] = (2 * CELL) / l; nor[v * 3 + 2] = dz / l;
-      tr[v * 2] = this.lat[id]; tr[v * 2 + 1] = this.line[id];
+      for (let k = 0; k < 4; k++) tr[v * 4 + k] = this.info[id * 4 + k];
     };
     const idx: number[] = [];
     for (let j = 0; j < m; j++) for (let i = 0; i < m; i++) {
@@ -153,7 +163,7 @@ export class Terrain {
     const g = new BufferGeometry();
     g.setAttribute('position', new BufferAttribute(pos, 3));
     g.setAttribute('normal', new BufferAttribute(nor, 3));
-    g.setAttribute('aTrack', new BufferAttribute(tr, 2));
+    g.setAttribute('aTrack', new BufferAttribute(tr, 4));
     g.setIndex(idx);
     g.computeBoundingSphere();
     return g;

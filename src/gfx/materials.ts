@@ -1,11 +1,12 @@
 import { BackSide, Color, DoubleSide, FrontSide, MeshStandardMaterial, type IUniform } from 'three';
-import { COMMON_GLSL, commonUniforms } from './tech';
+import { GROUND_FLAT } from './grounds';
+import { BIOME, COMMON_GLSL, commonUniforms } from './tech';
 
 /**
  * Surface materials. The flat, toon-lit base lives here; every technique module adds GLSL at a named
  * slot and guards it with its own switch uniform, so toggles never recompile a shader.
  */
-export type Kind = 'ground' | 'rock' | 'car' | 'flag';
+export type Kind = 'ground' | 'rock' | 'car' | 'flag' | 'leaf';
 type Slot = 'albedo' | 'normal' | 'rough' | 'light' | 'final';
 export interface SurfaceModule {
   uniforms?: Record<string, IUniform>;
@@ -25,14 +26,20 @@ const slot = (s: Slot, k: Kind) =>
 
 const FLAT: Record<Kind, string> = {
   // The flat look still has to show where the road is.
-  ground: `base = mix(vec3(0.80, 0.42, 0.20), vec3(0.92, 0.58, 0.31), step(abs(vTrack.x), 8.0));
-    if (vWPos.y < 0.12) base = vec3(0.62, 0.32, 0.17);`,
-  rock: `base = vec3(0.70, 0.235, 0.115);`,
+  ground: GROUND_FLAT,
+  rock: `#if BIOME == 1
+    base = mix(vec3(0.40, 0.43, 0.49), vec3(0.93, 0.96, 1.0), step(0.42, sNor.y));
+    #elif BIOME == 2
+    base = mix(vec3(0.36, 0.34, 0.25), vec3(0.24, 0.42, 0.13), step(0.4, sNor.y));
+    #else
+    base = vec3(0.70, 0.235, 0.115);
+    #endif`,
   car: `base = vColor.rgb; metal = vMat.x; rough = vMat.y; rust = vMat.z; glow = vMat.w;`,
-  flag: `base = vec3(0.72, 0.035, 0.02);`,
+  flag: `base = uFlag;`,
+  leaf: `base = vColor.rgb; rough = vMat.y;`,
 };
 
-const ALL: MeshStandardMaterial[] = [];
+const ALL = new Set<MeshStandardMaterial>();
 /** Short shader variants for phones. This is the one switch that recompiles, and only the quality preset uses it. */
 export function setLite(on: boolean) {
   for (const m of ALL) {
@@ -41,20 +48,38 @@ export function setLite(on: boolean) {
     m.needsUpdate = true;
   }
 }
+/** Ragged crowns: bite leaf-sized holes where the surface turns away. Phones skip it, discarding is dear there. */
+const LEAF_EDGE = /* glsl */ `
+  #ifndef LITE
+    if (uTNoise > 0.5 && vMat.x > 0.0 && viewDist < 130.0) {
+      float facing = abs(dot(normalize(vWNor), normalize(cameraPosition - vWPos)));
+      float bite = texture2D(uNoise, vec2(vWPos.x - vWPos.z * 0.7, vWPos.y + vWPos.z * 0.4) * 0.5).a;
+      if (bite < 0.62 - facing * 0.75) discard;
+    }
+  #endif`;
+/** Leaves let some sun through, and sit darker deep inside the crown (vMat.z). */
+const LEAF_GLOW = /* glsl */ `
+  if (uTRough > 0.5) {
+    outgoingLight *= vMat.z;
+    if (vMat.x > 0.0) outgoingLight += base * uSunColor * vec3(0.10, 0.11, 0.03) * pow(max(-dot(wView, uSunDir), 0.0), 2.0) * vMat.z;
+  }`;
+
 export interface SurfaceOptions { vertPars?: string; vertPos?: string; vertNormal?: string; fragPars?: string; discardIf?: string; uniforms?: Record<string, IUniform> }
 
 export function surface(kind: Kind, opt: SurfaceOptions = {}): MeshStandardMaterial {
-  const mat = new MeshStandardMaterial({ color: new Color(1, 1, 1), vertexColors: kind === 'car', side: kind === 'flag' || kind === 'rock' ? DoubleSide : FrontSide });
+  const mat = new MeshStandardMaterial({ color: new Color(1, 1, 1), vertexColors: kind === 'car' || kind === 'leaf', side: kind === 'flag' || kind === 'rock' || kind === 'leaf' ? DoubleSide : FrontSide });
   // Cliff faces fold over themselves in places; drawing both sides closes the slits. Shadows still use one side.
   if (kind === 'rock') mat.shadowSide = BackSide;
-  const attrs = kind === 'ground' ? 'attribute vec2 aTrack; varying vec2 vTrack;' : kind === 'car' ? 'attribute vec4 aMat; varying vec4 vMat;' : kind === 'rock' ? 'attribute vec2 aFace; varying vec2 vFace;' : '';
+  const attrs = kind === 'ground' ? 'attribute vec4 aTrack; varying vec4 vTrack;' : kind === 'car' || kind === 'leaf' ? 'attribute vec4 aMat; varying vec4 vMat;' : kind === 'rock' ? 'attribute vec2 aFace; varying vec2 vFace;' : '';
   // Cars map their detail in their own space so it does not swim; the world maps in world space.
-  const plain = kind === 'ground' || kind === 'rock';
+  const biome = BIOME;
+  const plain = kind === 'ground' || kind === 'rock' || kind === 'leaf';
   const local = kind === 'car' || kind === 'flag';
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, commonUniforms(), ...MODULES.map((m) => m.uniforms ?? {}), opt.uniforms ?? {});
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>
+        #define BIOME ${biome}
         ${COMMON_GLSL}
         varying vec3 vWPos, vWNor, vSPos, vSNor; varying mat3 vToView;
         ${attrs} ${opt.vertPars ?? ''}`)
@@ -70,14 +95,15 @@ export function surface(kind: Kind, opt: SurfaceOptions = {}): MeshStandardMater
         vSPos = ${local ? 'transformed' : 'vWPos'};
         vSNor = ${local ? 'objectNormal' : 'vWNor'};
         vToView = ${local ? 'mat3(viewMatrix) * mat3(sfModel)' : 'mat3(viewMatrix)'};
-        ${kind === 'ground' ? 'vTrack = aTrack;' : kind === 'car' ? 'vMat = aMat;' : kind === 'rock' ? 'vFace = aFace * length(sfModel[0].xyz);' : ''}
+        ${kind === 'ground' ? 'vTrack = aTrack;' : kind === 'car' || kind === 'leaf' ? 'vMat = aMat;' : kind === 'rock' ? 'vFace = aFace * length(sfModel[0].xyz);' : ''}
         #include <shadowmap_vertex>`);
 
     let f = sh.fragmentShader;
     f = f.replace('#include <common>', `#include <common>
+        #define BIOME ${biome}
         ${COMMON_GLSL}
         varying vec3 vWPos, vWNor, vSPos, vSNor; varying mat3 vToView;
-        ${kind === 'ground' ? 'varying vec2 vTrack;' : kind === 'car' ? 'varying vec4 vMat;' : kind === 'rock' ? 'varying vec2 vFace;' : ''}
+        ${kind === 'ground' ? 'varying vec4 vTrack;' : kind === 'car' || kind === 'leaf' ? 'varying vec4 vMat;' : kind === 'rock' ? 'varying vec2 vFace;' : ''}
         uniform vec3 uAmbient[6];
         ${opt.fragPars ?? ''}
         ${MODULES.map((m) => m.pars ?? '').join('\n')}
@@ -98,6 +124,7 @@ export function surface(kind: Kind, opt: SurfaceOptions = {}): MeshStandardMater
         #endif
         ${opt.discardIf ? `if (${opt.discardIf}) discard;` : ''}
         ${FLAT[kind]}
+        ${kind === 'leaf' ? LEAF_EDGE : ''}
         ${slot('albedo', kind)}
         diffuseColor.rgb = base;`)
       .replace('#include <color_fragment>', '')
@@ -132,6 +159,7 @@ export function surface(kind: Kind, opt: SurfaceOptions = {}): MeshStandardMater
         vec3 wView = normalize(cameraPosition - vWPos);
         if (uTRough < 0.5) outgoingLight = toonLight(base, reflectedLight.directDiffuse, wNor);
         if (glow > 0.0) outgoingLight = mix(outgoingLight, base * (uTBloom > 0.5 ? 10.0 : 1.0), clamp(glow, 0.0, 1.0));
+        ${kind === 'leaf' ? LEAF_GLOW : ''}
         ${slot('final', kind)}
         #include <opaque_fragment>`)
       .replace('#include <tonemapping_fragment>', '')
@@ -139,7 +167,8 @@ export function surface(kind: Kind, opt: SurfaceOptions = {}): MeshStandardMater
     for (const m of MODULES) if (m.patch) f = m.patch(f);
     sh.fragmentShader = f;
   };
-  mat.customProgramCacheKey = () => kind + MODULES.length + (opt.vertPos ?? '');
-  ALL.push(mat);
+  mat.customProgramCacheKey = () => kind + biome + ':' + MODULES.length + (opt.vertPos ?? '');
+  ALL.add(mat);
+  mat.addEventListener('dispose', () => ALL.delete(mat));
   return mat;
 }

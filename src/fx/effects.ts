@@ -1,4 +1,4 @@
-import { Vector3 } from 'three';
+import { Vector3, type Material } from 'three';
 import type { Car } from '../game/car';
 import type { Terrain } from '../world/terrain';
 import { Particles, Puff } from './particles';
@@ -13,7 +13,8 @@ export class Effects {
   readonly skids = new Skids();
   private readonly due = new Map<number, number>();
 
-  constructor(private readonly terrain: Terrain) {}
+  /** `paved`: the road itself gives no dust, only tyre smoke. */
+  constructor(private readonly terrain: Terrain, private readonly paved = false) {}
 
   update(cars: readonly Car[], eye: Vector3, dt: number) {
     for (const c of cars) {
@@ -21,7 +22,8 @@ export class Effects {
       const W = c.spec.wheels;
       const slide = Math.min(1, Math.abs(c.slip) * 2.2), ground = c.grounded > 1;
       // Dust from the rear wheels, about one puff per 1.3 m of travel.
-      let budget = (this.due.get(c.index) ?? 0) + (ground && !far ? dt * (c.speed * (c.index ? 0.85 : 0.55) + slide * 26 + (c.braking ? 14 : 0)) : 0);
+      const clean = this.paved && Math.abs(c.track.lat) < 8.5;
+      let budget = (this.due.get(c.index) ?? 0) + (ground && !far ? dt * (c.speed * (clean ? 0.02 : c.index ? 0.85 : 0.55) + slide * 26 + (c.braking ? 14 : 0)) : 0);
       while (budget >= 1) {
         budget--;
         const w = W[W.length - 1 - (Math.random() < 0.5 ? 0 : 1)];
@@ -70,5 +72,6 @@ export class Effects {
       this.particles.spawn(Puff.Spray, c.pos.x + c.fz * k * 0.9, c.pos.y + 0.1, c.pos.z - c.fx * k * 0.9, c.vel.x * 0.6 + c.fz * k * (2 + Math.random() * 5), 2 + Math.random() * 7 * strength, c.vel.z * 0.6 - c.fx * k * (2 + Math.random() * 5), 0.4 + Math.random() * 0.6, 0.08, 0.42);
     }
   }
+  dispose() { for (const m of [this.particles.mesh, this.skids.mesh]) { m.removeFromParent(); m.geometry.dispose(); (m.material as Material).dispose(); } }
   clear() { this.particles.clear(); this.skids.clear(); this.due.clear(); }
 }

@@ -8,7 +8,7 @@ function circles(c: Car, out: number[]) {
   out[2] = c.pos.x - c.fx * d; out[3] = c.pos.z - c.fz * d;
 }
 /** Anything round and heavy: boulders, sign posts, tyre stacks. */
-export interface Obstacle { x: number; y: number; z: number; r: number }
+export interface Obstacle { x: number; y: number; z: number; r: number; /** Long walls: no near-miss bonus. */ quiet?: boolean }
 const A = [0, 0, 0, 0], B = [0, 0, 0, 0];
 
 export class Collisions {
@@ -32,7 +32,7 @@ export class Collisions {
   step(cars: readonly Car[], dt: number) {
     this.time += dt;
     for (let i = 0; i < cars.length; i++) {
-      this.rocks(cars[i]);
+      if (!cars[i].net) this.rocks(cars[i]);
       for (let j = i + 1; j < cars.length; j++) this.pair(cars[i], cars[j]);
     }
   }
@@ -55,7 +55,7 @@ export class Collisions {
       const ex = B[q] - A[p], ez = B[q + 1] - A[p + 1], d = Math.hypot(ex, ez) || 1e-3, gap = d - ra - rb;
       best = Math.min(best, gap);
       if (gap >= 0) continue;
-      const nx = ex / d, nz = ez / d, ma = a.spec.mass, mb = b.spec.mass, inv = 1 / (ma + mb);
+      const nx = ex / d, nz = ez / d, ma = a.net ? 1e5 : a.spec.mass, mb = b.net ? 1e5 : b.spec.mass, inv = 1 / (ma + mb);
       a.pos.x += nx * gap * mb * inv; a.pos.z += nz * gap * mb * inv;
       b.pos.x -= nx * gap * ma * inv; b.pos.z -= nz * gap * ma * inv;
       const rv = (b.vel.x - a.vel.x) * nx + (b.vel.z - a.vel.z) * nz;
@@ -102,7 +102,7 @@ export class Collisions {
             c.events.bump = Math.max(c.events.bump, clamp(-vn / 16, 0, 1));
           }
         }
-        this.near(c, 'r' + r.x, 'rock', best, c.speed > 20 ? c.speed : 0);
+        if (!r.quiet) this.near(c, 'r' + r.x, 'rock', best, c.speed > 20 ? c.speed : 0);
       }
     }
   }

@@ -1,4 +1,4 @@
-import { BufferGeometry, Euler, Group, InstancedMesh, Matrix4, Mesh, MeshDepthMaterial, PlaneGeometry, Quaternion, Vector3, type Material } from 'three';
+import { BufferGeometry, Color, Euler, Group, InstancedMesh, Matrix4, Mesh, MeshDepthMaterial, PlaneGeometry, Quaternion, Vector3, type Material } from 'three';
 import type { Car } from '../game/car';
 import { surface } from '../gfx/materials';
 import { commonUniforms } from '../gfx/tech';
@@ -12,15 +12,16 @@ export class CarView {
   readonly group = new Group();
   private readonly wheels: InstancedMesh;
   private readonly body: Mesh;
-  private readonly fullBody: BufferGeometry; private readonly lightBody: BufferGeometry;
+  private fullBody: BufferGeometry; private lightBody: BufferGeometry;
   private readonly fullWheel: BufferGeometry; private readonly simpleWheel: BufferGeometry;
-  readonly flag: Mesh | null = null;
+  readonly flag: Mesh;
+  private readonly cloth = { value: new Color() };
   private readonly wind = { value: new Vector3() };
 
-  constructor(readonly car: Car, mat: Material) {
-    this.fullBody = car.spec.body();
+  constructor(readonly car: Car, mat: Material, paint?: number, flag = 0xd9230f) {
+    this.fullBody = car.spec.body(paint);
     Builder.light = true;
-    this.lightBody = car.index ? car.spec.body() : this.fullBody;
+    this.lightBody = car.index ? car.spec.body(paint) : this.fullBody;
     Builder.light = false;
     const body = (this.body = new Mesh(this.fullBody, mat));
     body.castShadow = body.receiveShadow = true;
@@ -30,12 +31,28 @@ export class CarView {
     this.wheels.castShadow = this.wheels.receiveShadow = true;
     this.wheels.frustumCulled = false;
     this.group.add(body, this.wheels);
-    if (car.spec.flag) {
-      this.flag = makeFlag(this.wind);
-      this.flag.position.set(...car.spec.flag);
-      this.group.add(this.flag);
-    }
+    this.cloth.value.set(flag);
+    this.flag = makeFlag(this.wind, this.cloth);
+    this.flag.position.set(...car.spec.flag);
+    this.group.add(this.flag);
     this.update(0);
+  }
+
+  /** New colours without rebuilding the car. */
+  repaint(paint: number | undefined, flag: number) {
+    this.cloth.value.set(flag);
+    const old = this.fullBody;
+    this.fullBody = this.car.spec.body(paint);
+    if (this.lightBody === old) this.lightBody = this.fullBody;
+    this.body.geometry = this.fullBody;
+    old.dispose();
+  }
+
+  dispose() {
+    for (const g of [this.fullBody, this.lightBody, this.fullWheel, this.simpleWheel, this.flag.geometry]) g.dispose();
+    this.wheels.dispose();
+    (this.flag.material as Material).dispose(); this.flag.customDepthMaterial?.dispose();
+    this.group.removeFromParent();
   }
 
   /** Chunky wheels only where their lugs can be seen. `lod` is the preset's distance factor. */
@@ -55,7 +72,7 @@ export class CarView {
       this.wheels.setMatrixAt(i, M.compose(P.set(w.x, w.r + car.wheelY[i], w.z), Q, S.set(w.w, w.r, w.r)));
     });
     this.wheels.instanceMatrix.needsUpdate = true;
-    if (this.flag) {
+    {
       // Cloth streams against the air speed; at rest a light desert wind takes over.
       const w = this.wind.value, rx = -car.vel.x + 4.5, rz = -car.vel.z - 2.5, ry = -car.vel.y * 0.4;
       P.set(rx, ry, rz).applyQuaternion(Q.copy(car.quat).invert());
@@ -67,7 +84,7 @@ export class CarView {
 }
 
 /** Torn red flag. Local frame: hangs from the pole at the origin; all motion happens in the vertex shader. */
-function makeFlag(wind: { value: Vector3 }): Mesh {
+function makeFlag(wind: { value: Vector3 }, cloth: { value: Color }): Mesh {
   const W = 1.45, H = 0.82, g = new PlaneGeometry(1, 1, 34, 16).translate(0.5, -0.5, 0), R = rng(8), p = g.attributes.position;
   // Ragged fly end: two long tears between fraying strips.
   const cut = [0.93, 0.96, 0.9, 0.94, 0.88, 0.62, 0.86, 0.97, 1, 0.95, 0.98, 0.9, 0.52, 0.8, 0.86, 0.78, 0.7];
@@ -92,14 +109,14 @@ function makeFlag(wind: { value: Vector3 }): Mesh {
         return o;
       }`;
   const mat = surface('flag', {
-    uniforms: { uWind: wind },
+    uniforms: { uWind: wind, uFlag: cloth },
     vertPars,
     vertNormal: /* glsl */ `
       vCloth = position.xy;
       vec3 fp0 = flagPos(position.xy), fpx = flagPos(position.xy + vec2(0.02, 0.0)), fpy = flagPos(position.xy + vec2(0.0, 0.02));
       objectNormal = normalize(cross(fpx - fp0, fpy - fp0));`,
     vertPos: 'transformed = fp0;',
-    fragPars: 'varying vec2 vCloth;',
+    fragPars: 'varying vec2 vCloth; uniform vec3 uFlag;',
     // Moth holes.
     discardIf: 'length((vCloth - vec2(0.55, -0.34)) * vec2(1.5, 1.0)) < 0.05 || length((vCloth - vec2(0.36, -0.72)) * vec2(1.3, 1.0)) < 0.04',
   });

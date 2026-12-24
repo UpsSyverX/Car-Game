@@ -2,6 +2,8 @@ import type { Texture, WebGLRenderer } from 'three';
 import { PARTICLE_HOOK } from '../fx/particles';
 import { SKY_HOOK } from '../world/sky';
 import { bakeTexture } from './bake';
+import { BIOME } from './tech';
+import { GROUND_NOISE } from './grounds';
 import type { SurfaceModule } from './materials';
 
 /**
@@ -14,9 +16,16 @@ export const uNoise = { value: null as Texture | null };
 const STRATA_GLSL = /* glsl */ `
   vec3 strataAt(float y) {
     float broad = texture2D(uNoise, vec2(0.13, y * 0.0105)).r, thin = texture2D(uNoise, vec2(0.71, y * 0.045)).a, line = texture2D(uNoise, vec2(0.37, y * 0.13)).r;
-    vec3 c = mix(vec3(0.33, 0.092, 0.048), vec3(0.60, 0.225, 0.095), smoothstep(0.38, 0.62, broad));
-    c = mix(c, vec3(0.72, 0.42, 0.235), smoothstep(0.58, 0.68, thin) * 0.8);
-    c = mix(c, vec3(0.205, 0.070, 0.055), smoothstep(0.42, 0.33, thin) * 0.75);
+    #if BIOME == 1
+      const vec3 A = vec3(0.17, 0.18, 0.205), B = vec3(0.29, 0.30, 0.32), C = vec3(0.40, 0.40, 0.41), D = vec3(0.095, 0.105, 0.125);
+    #elif BIOME == 2
+      const vec3 A = vec3(0.14, 0.13, 0.09), B = vec3(0.25, 0.23, 0.155), C = vec3(0.33, 0.31, 0.22), D = vec3(0.07, 0.075, 0.05);
+    #else
+      const vec3 A = vec3(0.33, 0.092, 0.048), B = vec3(0.60, 0.225, 0.095), C = vec3(0.72, 0.42, 0.235), D = vec3(0.205, 0.070, 0.055);
+    #endif
+    vec3 c = mix(A, B, smoothstep(0.38, 0.62, broad));
+    c = mix(c, C, smoothstep(0.58, 0.68, thin) * 0.8);
+    c = mix(c, D, smoothstep(0.42, 0.33, thin) * 0.75);
     return c * (0.72 + 0.56 * line);
   }`;
 /** The same layers as a lookup table over 256 m of height, for phones. */
@@ -27,7 +36,11 @@ export function bakeNoise(renderer: WebGLRenderer) {
     vec4 bake(vec2 uv) {
       return vec4(0.5 + 0.8 * fbm(uv, 4.0, 7, 1.0), 0.5 + 0.8 * fbm(uv, 48.0, 4, 2.0), ridged(uv, 6.0, 6, 3.0), 0.5 + 0.8 * fbm(uv, 7.0, 6, 4.0));
     }`);
-  uStrata.value = bakeTexture(renderer, 2048, `uniform sampler2D uNoise; ${STRATA_GLSL}\nvec4 bake(vec2 uv) { return vec4(strataAt(uv.x * 256.0 - 20.0), 1.0); }`, 4, { uNoise });
+}
+/** Depends on the map's rock. */
+export function bakeStrata(renderer: WebGLRenderer) {
+  uStrata.value?.dispose();
+  uStrata.value = bakeTexture(renderer, 2048, `#define BIOME ${BIOME}\nuniform sampler2D uNoise; ${STRATA_GLSL}\nvec4 bake(vec2 uv) { return vec4(strataAt(uv.x * 256.0 - 20.0), 1.0); }`, 4, { uNoise });
 }
 
 export const noiseModule: SurfaceModule = {
@@ -62,6 +75,8 @@ export const noiseModule: SurfaceModule = {
     albedo: {
       ground: /* glsl */ `
         if (uTNoise > 0.5) {
+          ${GROUND_NOISE}
+          #if BIOME == 0
           vec2 q = vWPos.xz;
           vec4 a = texture2D(uNoise, q * 0.0043), b = texture2D(uNoise, q * 0.037 + 0.3), c = texture2D(uNoise, q * 0.31);
           float lat = abs(vTrack.x), road = smoothstep(10.5, 6.5, lat + (b.r - 0.5) * 7.0);
@@ -88,6 +103,7 @@ export const noiseModule: SurfaceModule = {
           // Damp margin around the water.
           wetness = smoothstep(0.42, 0.06, vWPos.y + (b.r - 0.5) * 0.3);
           base = mix(base, base * vec3(0.40, 0.34, 0.32), wetness);
+          #endif
         }`,
       rock: /* glsl */ `
         if (uTNoise > 0.5) {
@@ -107,8 +123,16 @@ export const noiseModule: SurfaceModule = {
           // Desert varnish: dark streaks running down the faces.
           base = mix(base, base * vec3(0.42, 0.36, 0.38), smoothstep(0.58, 0.78, streak) * (1.0 - w.y) * 0.75);
           // Sand settles on ledges and tops.
-          float top = smoothstep(0.55, 0.85, sNor.y + (b.a - 0.5) * 0.5);
-          base = mix(base, vec3(0.60, 0.31, 0.155) * (0.75 + 0.5 * b.g), top * 0.8);
+          #if BIOME == 1
+            float top = smoothstep(0.28, 0.50, sNor.y + (b.a - 0.5) * 0.45);
+            base = mix(base, vec3(0.80, 0.86, 0.95) * (0.88 + 0.24 * b.g), top);
+          #elif BIOME == 2
+            float top = smoothstep(0.10, 0.60, sNor.y + (b.a - 0.5) * 0.9 + (a.a - 0.5) * 0.8);
+            base = mix(base, vec3(0.085, 0.155, 0.030) * (0.6 + 0.8 * b.g), top * 0.92);
+          #else
+            float top = smoothstep(0.55, 0.85, sNor.y + (b.a - 0.5) * 0.5);
+            base = mix(base, vec3(0.60, 0.31, 0.155) * (0.75 + 0.5 * b.g), top * 0.8);
+          #endif
           sandTop = top;
         }`,
       car: /* glsl */ `
@@ -125,14 +149,26 @@ export const noiseModule: SurfaceModule = {
           base = mix(base, oxide, rustMask);
           // Road dust, heavier low down and on top surfaces.
           dirt = clamp(smoothstep(1.35, 0.15, sPos.y) * 0.62 + sNor.y * 0.24, 0.0, 1.0) * smoothstep(0.32, 0.68, b.a * 0.55 + a.a * 0.45) * (glow > 0.0 ? 0.25 : 1.0) * (rough > 0.9 ? 0.55 : 1.0);
-          base = mix(base, vec3(0.50, 0.27, 0.15), dirt * 0.72);
+          base = mix(base, mix(uDust[0], uDust[1], 0.3), dirt * 0.72);
+        }`,
+      leaf: /* glsl */ `
+        if (uTNoise > 0.5) {
+          vec4 n = texture2D(uNoise, vWPos.xz * 0.21 + vWPos.y * 0.17);
+          if (vMat.x > 0.0) {
+            // Clumps of leaves: dark gaps between lit tufts.
+            float tuft = texture2D(uNoise, vec2(vWPos.x + vWPos.z * 0.6, vWPos.y * 1.1 + vWPos.z * 0.5) * 0.36).b;
+            base *= (0.55 + 0.9 * n.r) * mix(0.42, 1.35, smoothstep(0.38, 0.72, tuft));
+          } else base *= 0.55 + 0.9 * n.r;
+          #if BIOME == 1
+            base = mix(base, vec3(0.80, 0.86, 0.94), smoothstep(0.18, 0.55, sNor.y + (n.a - 0.5) * 0.9) * step(0.01, vMat.x) * 0.92);
+          #endif
         }`,
       flag: /* glsl */ `
         if (uTNoise > 0.5) {
           vec4 a = texture2D(uNoise, vCloth * 0.35), b = texture2D(uNoise, vCloth * vec2(2.2, 1.4));
-          base = mix(vec3(0.62, 0.022, 0.014), vec3(0.44, 0.05, 0.028), a.r);
+          base = mix(uFlag * 0.88, uFlag * 0.62 + 0.012, a.r);
           base *= 0.75 + 0.5 * b.g;
-          base = mix(base, vec3(0.30, 0.12, 0.07), smoothstep(0.55, 0.75, a.a + 0.25 * vCloth.x) * 0.55);
+          base = mix(base, base * 0.35 + uDust[0] * 0.28, smoothstep(0.55, 0.75, a.a + 0.25 * vCloth.x) * 0.55);
         }`,
     },
   },
@@ -146,7 +182,7 @@ SKY_HOOK.clouds += /* glsl */ `
     vec2 q = d.xz / (d.y + 0.16);
     float n = texture2D(uNoise, q * vec2(0.055, 0.12) + uTime * 0.0004).r * 0.65 + texture2D(uNoise, q * vec2(0.19, 0.33)).a * 0.35;
     float k = smoothstep(0.50, 0.74, n) * smoothstep(0.02, 0.22, d.y);
-    c = mix(c, mix(vec3(0.80, 0.52, 0.42), vec3(1.5, 0.92, 0.55), pow(max(s, 0.0), 5.0)), k * 0.62);
+    c = mix(c, mix(uLow * 0.8 + 0.05, uGlow * 1.4 + 0.25, pow(max(s, 0.0), 5.0)), k * uCloud);
   }`;
 
 PARTICLE_HOOK.uniforms.uNoise = uNoise;
@@ -157,5 +193,5 @@ PARTICLE_HOOK.body += /* glsl */ `
     float n = texture2D(uNoise, vUv * 0.13 + vSeed * 7.0 + vAge * 0.03).r * 0.65 + texture2D(uNoise, vUv * 0.33 + vSeed * 3.0).a * 0.35;
     float body = smoothstep(1.0, 0.1, d + (0.5 - n) * 1.5);
     alpha = body * (1.0 - vAge) * smoothstep(0.0, 0.08, vAge) * (spray ? 0.55 : smoke ? 0.3 : 0.44);
-    if (!spray && !smoke) col = mix(vec3(0.42, 0.235, 0.13), vec3(0.72, 0.45, 0.27), n);
+    if (!spray && !smoke) col = mix(uDust[0], uDust[1], n);
   }`;

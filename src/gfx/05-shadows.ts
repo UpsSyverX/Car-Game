@@ -65,15 +65,17 @@ export class SunShadows {
 }
 
 /** Render every rock mass once from the sun. */
-export function bakeSunMap(renderer: WebGLRenderer, scene: Scene, casters: Object3D[]) {
-  const size = 2048, half = 660, cam = new OrthographicCamera(-half, half, half * 0.36, -half * 0.36, 1, 3400), centre = new Vector3(290, 20, -90);
+let sunRT: WebGLRenderTarget | null = null;
+export function bakeSunMap(renderer: WebGLRenderer, scene: Scene, casters: Object3D[], { cx, cz, hx, hz }: { cx: number; cz: number; hx: number; hz: number }) {
+  sunRT?.depthTexture?.dispose(); sunRT?.dispose();
+  const size = 2048, half = Math.hypot(hx, hz) + 170, tall = half * SUN_DIR.y + 110, cam = new OrthographicCamera(-half, half, tall, -tall, 1, 3400), centre = new Vector3(cx, 20, cz);
   cam.position.copy(centre).addScaledVector(SUN_DIR, 1700);
   cam.lookAt(centre);
   cam.updateMatrixWorld();
   const depth = new DepthTexture(size, size, UnsignedIntType);
   depth.compareFunction = LessEqualCompare;
   depth.minFilter = depth.magFilter = LinearFilter;
-  const rt = new WebGLRenderTarget(size, size, { depthTexture: depth });
+  const rt = (sunRT = new WebGLRenderTarget(size, size, { depthTexture: depth }));
   const hidden: Object3D[] = [];
   for (const o of scene.children) if (o.visible && !casters.includes(o)) { o.visible = false; hidden.push(o); }
   scene.overrideMaterial = new MeshBasicMaterial({ color: new Color(1, 1, 1), side: DoubleSide });
@@ -119,7 +121,7 @@ export const shadowModule: SurfaceModule = {
       return s * 0.25;
     }`,
   slots: {
-    light: 'if (uTShadow > 0.5) { float far = farShadow(vWPos); reflectedLight.directDiffuse *= far; reflectedLight.directSpecular *= far; }',
+    light: 'if (uTShadow > 0.5) { float far = farShadow(vWPos + normalize(vWNor) * (1.4 + viewDist * 0.014)); reflectedLight.directDiffuse *= far; reflectedLight.directSpecular *= far; }',
   },
   patch: (f) => {
     // More taps than three.js uses, and a soft border instead of a hard cut at the edge of the map.

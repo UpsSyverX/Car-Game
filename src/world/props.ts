@@ -105,7 +105,8 @@ export function buildProps(track: Track, terrain: Terrain, rocks: Rock[], rockMa
   // Loose stones and bushes, never on the driven line.
   const debris: InstancedMesh[] = [], debrisCounts: number[] = [];
   const pebble = boulder(7, 1), thorn = bush();
-  for (let k = 0; k < SECTORS; k++) {
+  // The desert is strewn with stones and thorn; elsewhere snow or plants cover the ground.
+  if (track.def.biome < 2) for (let k = 0; k < SECTORS; k++) {
     const stones = new InstancedMesh(pebble, rockMat, 260), bushes = new InstancedMesh(thorn, solidMat, 26);
     const spot = (inner: number) => {
       const s = ((k + R()) / SECTORS) * L, i = track.index(s), side = R() < 0.5 ? -1 : 1, w = track.wall(i, side);
@@ -133,7 +134,7 @@ export function buildProps(track: Track, terrain: Terrain, rocks: Rock[], rockMa
 
   // Direction boards on the outside of the sharper corners, tyre stacks on the inside.
   const boards: Matrix4[] = [], stacks: Matrix4[] = [], posts: Props['posts'] = [];
-  for (let s = 60; s < L - 60; s += 13) {
+  if (track.def.biome !== 3) for (let s = 60; s < L - 60; s += 13) {
     const i = track.index(s + 12), c = track.curv[i];
     if (Math.abs(c) < 0.011) continue;
     const out = c > 0 ? -1 : 1, w = track.wall(i, out) - 0.6;
@@ -167,6 +168,7 @@ export function buildProps(track: Track, terrain: Terrain, rocks: Rock[], rockMa
   place(mirrored, boards.filter((m) => m.determinant() < 0).map((m) => m.multiply(flip)));
   place(tireStack(), stacks);
 
+  if (track.def.biome === 3) return { group, boulders, debris, debrisCounts, posts };
   const g = new Mesh(gate(Math.min(track.wL[0], track.wR[0]) - 1.2), solidMat);
   track.at(0, 0, g.position);
   g.position.y = terrain.height(g.position.x, g.position.z);

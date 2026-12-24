@@ -68,7 +68,10 @@ export class Pipeline {
       gl_FragColor = vec4(toSRGB(col) + dither(gl_FragCoord.xy), 1.0);
     }`);
 
-  constructor(private readonly renderer: WebGLRenderer, private readonly shadows: SunShadows, private readonly planar: PlanarReflection) {}
+  private shadows!: SunShadows; private planar!: PlanarReflection;
+  constructor(private readonly renderer: WebGLRenderer) {}
+  /** Take the per-map passes of a newly loaded world. Call configure() afterwards. */
+  attach(shadows: SunShadows, planar: PlanarReflection) { this.shadows = shadows; this.planar = planar; }
 
   configure(p: Preset) {
     this.preset = p;

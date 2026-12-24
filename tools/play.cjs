@@ -1,4 +1,5 @@
 // Plays a whole race in the real game loop with real key events, from the menu to the results screen.
+// MAP=snow chooses another track.
 // node tools/play.cjs <outDir> [preset] [WxH] [drawEvery]
 const { chromium } = require('playwright');
 const { spawn } = require('node:child_process');
@@ -16,7 +17,8 @@ const [w, h] = size.split('x').map(Number);
     for (let i = 0; i < 40; i++) { try { await p.goto(`http://localhost:${port}/?manual`); break; } catch { await new Promise((r) => setTimeout(r, 250)); } }
     await p.waitForFunction(() => window.game, null, { timeout: 90000 });
     await p.evaluate((q) => window.game.setQuality(q), preset);
-    await p.click('text=Start race');
+    if (process.env.MAP) await p.evaluate((m) => { game.setRules({ ...game.rules, map: m }); }, process.env.MAP); await p.waitForFunction(() => document.querySelector('.loading').hidden && game.world.def.id === game.rules.map, null, { timeout: 60000 });
+    await p.click('.menu .btn.main');
     // The page steps its own frames at 60 Hz and draws one in `every`; keys go through the real input code.
     const t0 = Date.now(); let last = -99;
     for (;;) {
@@ -25,7 +27,7 @@ const [w, h] = size.split('x').map(Number);
         const key = (c, on) => { if (on !== held.has(c)) { on ? held.add(c) : held.delete(c); dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code: c })); } };
         window.draw ??= g.pipeline.render.bind(g.pipeline);
         const end = performance.now() + 700;
-        while (performance.now() < end && g.screens.results.hidden) {
+        while (performance.now() < end && g.screens.el.results.hidden) {
           const n = (window.n = (window.n ?? 0) + 1);
           g.pipeline.render = n % every ? () => {} : window.draw;
           if (g.mode === 'race') {
@@ -39,14 +41,14 @@ const [w, h] = size.split('x').map(Number);
           g.frame(1 / 60);
         }
         const c = g.cars[0];
-        return { mode: g.mode, v: c.speed, time: g.race.time, lap: g.race.entries[0].lap, pos: g.race.position(c), results: !g.screens.results.hidden };
+        return { mode: g.mode, v: c.speed, time: g.race.time, lap: g.race.entries[0].lap, pos: g.race.position(c), results: !g.screens.el.results.hidden };
       }, Number(every));
       if (s.time - last > 20) {
         last = s.time; console.log(`${s.mode} t=${s.time.toFixed(0)} lap ${s.lap} pos ${s.pos} ${(s.v * 3.6).toFixed(0)} km/h`);
         if (s.mode === 'race' && s.time > 5 && !paused) {
           paused = true;
           await p.keyboard.press('Escape');
-          const a = await p.evaluate(() => { const g = window.game, t = g.race.time; for (let i = 0; i < 30; i++) g.frame(1 / 60); return [t, g.race.time, !g.screens.pause.hidden]; });
+          const a = await p.evaluate(() => { const g = window.game, t = g.race.time; for (let i = 0; i < 30; i++) g.frame(1 / 60); return [t, g.race.time, !g.screens.el.pause.hidden]; });
           console.log('pause: menu shown', a[2], ', clock held', a[0] === a[1]);
           await p.keyboard.press('Escape');
         }
@@ -57,7 +59,7 @@ const [w, h] = size.split('x').map(Number);
     // Let the others finish too, so the table fills up.
     await p.evaluate(() => { game.pipeline.render = () => {}; for (let i = 0; i < 1500; i++) game.frame(1 / 60); game.pipeline.render = window.draw; game.frame(1 / 60); });
     await p.screenshot({ path: out + '/play_results.png' });
-    console.log(await p.evaluate(() => document.querySelector('.results').innerText));
+    console.log(await p.evaluate(() => document.querySelector('.screen.results').innerText));
     console.log('wall', ((Date.now() - t0) / 1000).toFixed(0) + 's');
     await p.click('text=Race again');
     await p.evaluate(() => { game.pipeline.render = () => {}; for (let i = 0; i < 300; i++) game.frame(1 / 60); });

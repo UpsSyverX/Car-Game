@@ -14,6 +14,7 @@ export class ChaseCamera {
   private dist = 6;
   private y = 0;
   private roll = 0;
+  private walk = 0;
 
   constructor(private readonly terrain: Terrain, private readonly solid: Solid) {}
 
@@ -53,8 +54,10 @@ export class ChaseCamera {
   }
 
   /** Slow orbit used behind the menu. */
-  orbit(pos: Vector3, time: number) {
-    const a = 2.55 + Math.sin(time * 0.13) * 0.55, d = 6.4;
+  orbit(pos: Vector3, time: number, close = false) {
+    // In the garage the camera walks all the way round.
+    this.walk += ((close ? 1 : 0) - this.walk) * 0.06;
+    const a = close ? 2.3 + time * 0.25 : 2.55 + Math.sin(time * 0.13) * 0.55, d = 6.4 - this.walk * 0.7;
     P.set(pos.x + Math.sin(a) * d, pos.y + 1.35 + 0.35 * Math.sin(time * 0.21), pos.z + Math.cos(a) * d);
     P.y = Math.max(P.y, this.terrain.height(P.x, P.z) + 0.5);
     this.camera.position.copy(P);

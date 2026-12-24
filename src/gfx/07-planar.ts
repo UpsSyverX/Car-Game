@@ -1,6 +1,7 @@
 import { Frustum, HalfFloatType, LinearFilter, Matrix4, PerspectiveCamera, Plane, Sphere, Vector3, Vector4, WebGLRenderTarget, type Object3D, type Scene, type WebGLRenderer } from 'three';
 import { WATER_HOOK } from '../world/water';
 import { uNoise } from './01-noise';
+import { uGroundMap } from './02-normal';
 import { sunVisUniforms, SUN_VIS_GLSL } from './05-shadows';
 import { U } from './tech';
 
@@ -11,7 +12,7 @@ import { U } from './tech';
 const uMirrorTex = { value: null as WebGLRenderTarget['texture'] | null };
 const uMirrorMatrix = { value: new Matrix4() };
 /** Car positions for wakes: x, z, strength. */
-export const uWakes = { value: Array.from({ length: 6 }, () => new Vector4()) };
+export const uWakes = { value: Array.from({ length: 8 }, () => new Vector4()) };
 
 const Q = new Vector4(), C = new Vector4(), PL = new Plane(), N = new Vector3(0, 1, 0), LOOK = new Vector3(), PV = new Matrix4();
 
@@ -27,6 +28,8 @@ export class PlanarReflection {
 
   configure(scale: number) { this.scale = scale; }
   resize(w: number, h: number) { this.target.setSize(Math.max(1, Math.round(w * this.scale)), Math.max(1, Math.round(h * this.scale))); }
+
+  dispose() { this.target.dispose(); }
 
   visible(cam: PerspectiveCamera) {
     this.frustum.setFromProjectionMatrix(PV.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
@@ -65,19 +68,44 @@ export class PlanarReflection {
   }
 }
 
-Object.assign(WATER_HOOK.uniforms, { uNoise, uMirrorTex, uMirrorMatrix, uWakes }, sunVisUniforms());
+Object.assign(WATER_HOOK.uniforms, { uNoise, uGroundMap, uMirrorTex, uMirrorMatrix, uWakes }, sunVisUniforms());
 WATER_HOOK.pars += /* glsl */ `
-  uniform sampler2D uNoise, uMirrorTex; uniform mat4 uMirrorMatrix; uniform vec4 uWakes[6];
+  uniform sampler2D uNoise, uMirrorTex, uGroundMap; uniform mat4 uMirrorMatrix; uniform vec4 uWakes[8];
   ${SUN_VIS_GLSL}
   float ripple(vec2 p) {
     float t = uTime, h = (texture2D(uNoise, p * 0.021 + t * vec2(0.012, 0.007)).a + texture2D(uNoise, p.yx * 0.047 - t * vec2(0.011, 0.016)).r - 1.0) * 0.5 + (texture2D(uNoise, p * 0.13 + t * 0.03).g - 0.5) * 0.045;
-    for (int i = 0; i < 6; i++) {
+    for (int i = 0; i < 8; i++) {
       float d = distance(p, uWakes[i].xy);
       if (d < 14.0) h += uWakes[i].z * 0.22 * sin(d * 4.2 - t * 13.0) * exp(-d * 0.33);
     }
     return h;
   }`;
+// Frozen lakes: still, cracked, dusted with snow, and a duller mirror than water.
+const ICE = /* glsl */ `
+  vec3 V = cameraPosition - vWPos; float dist = length(V); V /= dist;
+  vec4 cr = texture2D(uGroundMap, vWPos.xz * 0.045) * 2.0 - 1.0, fine = texture2D(uGroundMap, vWPos.zx * 0.13 + 0.4) * 2.0 - 1.0;
+  float n1 = texture2D(uNoise, vWPos.xz * 0.021).r, n2 = texture2D(uNoise, vWPos.xz * 0.11 + 0.3).a;
+  vec3 n = normalize(vec3((n2 - 0.5) * 0.05 + cr.x * 0.03, 1.0, (n1 - 0.5) * 0.05 + cr.y * 0.03));
+  float F = 0.05 + 0.75 * pow(1.0 - max(dot(n, V), 0.0), 4.0);
+  vec3 R = reflect(-V, n); R.y = abs(R.y);
+  vec3 mirror = skyGradient(normalize(R));
+  if (uTPlanar > 0.5) {
+    vec4 q = uMirrorMatrix * vec4(vWPos, 1.0);
+    vec2 uv = q.xy / q.w + n.xz * 0.22 * clamp(9.0 / dist, 0.1, 0.6), e = vec2(0.006, 0.010);
+    mirror = (texture2D(uMirrorTex, clamp(uv, 0.002, 0.998)).rgb * 2.0 + texture2D(uMirrorTex, clamp(uv + e, 0.002, 0.998)).rgb + texture2D(uMirrorTex, clamp(uv - e, 0.002, 0.998)).rgb) * 0.25;
+  }
+  float sunny = uTShadow > 0.5 ? sunTap(vWPos, 1.0) : 1.0, crack = smoothstep(0.3, 0.8, length(cr.xy)), hair = smoothstep(0.35, 0.8, length(fine.xy)) * 0.5;
+  vec3 light = uMid * 0.75 + uSunColor * 0.10 * sunny;
+  vec3 ice = mix(vec3(0.10, 0.27, 0.36), vec3(0.33, 0.55, 0.66), n1) + (crack * 0.4 + hair * 0.3) * vec3(0.55, 0.66, 0.70);
+  float dusted = smoothstep(0.52, 0.70, n2 * 0.6 + n1 * 0.4 + smoothstep(0.12, 0.0, vDepth) * 0.25);
+  col = mix(ice * light, mirror, clamp(F, 0.0, 1.0) * (1.0 - dusted));
+  col = mix(col, vec3(0.82, 0.87, 0.95) * light * 1.25, dusted);
+  col += uSunColor * sunny * pow(max(dot(R, uSunDir), 0.0), 260.0) * 0.9 * (1.0 - dusted);
+  alpha = smoothstep(0.0, 0.03, vDepth);`;
 WATER_HOOK.body += /* glsl */ `
+  #if BIOME == 1
+  if (uTRough > 0.5 || uTPlanar > 0.5) { ${ICE} }
+  #else
   if (uTRough > 0.5 || uTPlanar > 0.5) {
     vec3 V = cameraPosition - vWPos; float dist = length(V); V /= dist;
     float e = 0.06 + dist * 0.004, h = ripple(vWPos.xz);
@@ -98,4 +126,5 @@ WATER_HOOK.body += /* glsl */ `
     col = mix(silt, mirror, clamp(F, 0.0, 1.0));
     col += uSunColor * sunny * pow(max(dot(R, uSunDir), 0.0), 900.0) * 2.5;
     alpha = smoothstep(0.0, 0.045, vDepth) * mix(mix(0.45, 0.93, deep), 1.0, F);
-  }`;
+  }
+  #endif`;

@@ -12,10 +12,14 @@ export const GRAVITY = 21;
 const TRAVEL = 0.13; // static spring sag
 const SPRING = GRAVITY / TRAVEL;
 const DAMPER = 2 * 0.34 * Math.sqrt(SPRING);
-const TOP_SPEED = 52;
-const NITRO_SPEED = 68;
+/** Normal top speed, m/s (187 km/h), and what nitro makes of it. */
+export const TOP_SPEED = 52;
+const NITRO = 1.31;
 
 export interface CarEvents { bump: number; land: number; splash: number; scrape: number }
+
+/** Latest word from the machine that drives a car. */
+export interface NetState { x: number; y: number; z: number; yaw: number; pitch: number; roll: number; vx: number; vy: number; vz: number; steer: number; boost: boolean; drift: boolean; brake: boolean; gas: boolean; nitro: number; dist: number; at: number }
 
 export class Car {
   /** Chassis origin: ground level under the middle of the car when at rest. */
@@ -36,6 +40,14 @@ export class Car {
   braking = false;
   /** Tuning factors, used by the AI for skill and catch-up. */
   power = 1;
+  /** Top speed on the flat, m/s, from the race settings. */
+  top = TOP_SPEED;
+  /** Sideways hold of the ground on this map. */
+  hold = 1;
+  /** 0..1, how much of the car stands on ice. */
+  ice = 0;
+  /** Driven by another player's machine: this one only follows. */
+  net: NetState | null = null;
   readonly track: TrackPos = { i: -1, s: 0, lat: 0 };
   readonly controls = noControls();
   readonly wheelY: number[];
@@ -83,24 +95,24 @@ export class Car {
     this.boosting = c.nitro && this.nitro > 0 && (this.boosting || this.nitro > 0.04);
     if (this.boosting) this.nitro = Math.max(0, this.nitro - dt / 2.9);
 
-    const vmax = (this.boosting ? NITRO_SPEED : TOP_SPEED) * this.power;
+    const pace = this.top / TOP_SPEED, vmax = this.top * (this.boosting ? NITRO : 1) * this.power, slick = 1 - this.ice;
     let accel = 0;
     this.braking = false;
     if (onGround) {
       const gas = this.boosting ? 1 : c.throttle;
       if (gas > 0) {
-        const push = (this.boosting ? 27 : 17) * this.power;
+        const push = (this.boosting ? 27 : 17) * this.power * Math.max(1, pace) * (0.42 + 0.58 * slick);
         accel += gas * push * Math.max(vf > vmax ? -0.35 : 0, 1 - Math.pow(Math.max(vf, 0) / vmax, 1.7));
         if (vf < 0) accel += 14;
       }
       if (c.brake > 0) {
-        if (vf > 1) { accel -= 27 * c.brake; this.braking = true; }
+        if (vf > 1) { accel -= 27 * c.brake * (0.22 + 0.78 * slick); this.braking = true; }
         else if (vf > -11) accel -= 12 * c.brake;
       }
       if (gas === 0 && c.brake === 0) accel -= clamp(vf, -1, 1) * 3.2;
-      accel -= 0.0011 * vf * Math.abs(vf);
+      accel -= (0.0011 / Math.max(1, pace)) * vf * Math.abs(vf);
       // Soft sand off the driven line, and shallow water.
-      const off = clamp((Math.abs(this.track.lat) - 9.5) / 6, 0, 1);
+      const off = clamp((Math.abs(this.track.lat) - track.def.road - 1.5) / 6, 0, 1);
       // Past the edge of the road the ground is loose: about half speed.
       const wild = clamp((Math.abs(this.track.lat) - track.wall(this.track.i, this.track.lat) + 1) / 5, 0, 1);
       accel -= vf * (off * 0.09 + wild * 0.46 + this.wet * 0.1);
@@ -113,7 +125,7 @@ export class Car {
     if (vf < 7 || !onGround) this.drifting = this.drifting && !onGround && vf > 9;
 
     if (onGround) {
-      const grip = this.drifting ? (c.drift ? 2.0 : 4.2) : 9.5;
+      const grip = (this.drifting ? (c.drift ? 2.0 : 4.2) : 9.5) * this.hold * (0.1 + 0.9 * slick);
       const keep = Math.exp(-grip * dt), lost = Math.abs(vl) * (1 - keep);
       vl *= keep;
       if (this.drifting) vf += lost * 0.42 * Math.sign(vf);
@@ -123,8 +135,8 @@ export class Car {
       const rolling = Math.max(Math.abs(vf), 0);
       let rate = Math.min(rolling * 0.24, (this.drifting ? 46 : 33) / Math.max(rolling, 6));
       rate = Math.min(rate, this.drifting ? 2.1 : 1.75) * Math.sign(vf || 1);
-      const target = -this.steer * rate;
-      this.yawRate += (target - this.yawRate) * damp(this.drifting ? 5.5 : 10, dt);
+      const target = -this.steer * rate * (0.72 + 0.28 * slick) * Math.min(1.1, 0.5 + 0.5 * this.hold);
+      this.yawRate += (target - this.yawRate) * damp((this.drifting ? 5.5 : 10) * (0.3 + 0.7 * slick), dt);
     } else {
       this.yawRate += (-this.steer * 0.7 - this.yawRate) * damp(1.2, dt);
     }
@@ -181,6 +193,7 @@ export class Car {
     this.rock(solid);
     this.locate(dt, track);
 
+    this.ice = terrain.ice(this.pos.x, this.pos.z) * (this.grounded > 1 ? 1 : 0);
     const depth = -terrain.height(this.pos.x, this.pos.z);
     const wet = clamp(depth / 0.2, 0, 1);
     if (wet > 0.3 && this.wet <= 0.3 && speed > 6) this.events.splash = clamp(speed / 40, 0.2, 1);
@@ -203,6 +216,37 @@ export class Car {
     track.project(this.pos.x, this.pos.z, all ? -1 : this.track.i, this.track);
   }
   private search = 0;
+
+  /** Follow the last message: run it forward to now and ease towards that. */
+  follow(dt: number, now: number, track: Track, terrain: Terrain) {
+    const n = this.net!, age = clamp(now - n.at + 0.05, 0, 0.4), tx = n.x + n.vx * age, ty = n.y + n.vy * age, tz = n.z + n.vz * age;
+    this.vel.set(n.vx, n.vy, n.vz);
+    this.pos.addScaledVector(this.vel, dt);
+    const far = Math.hypot(tx - this.pos.x, tz - this.pos.z) > 14, k = far ? 1 : damp(9, dt);
+    this.pos.x += (tx - this.pos.x) * k; this.pos.y += (ty - this.pos.y) * k; this.pos.z += (tz - this.pos.z) * k;
+    this.pos.y = Math.max(this.pos.y, terrain.height(this.pos.x, this.pos.z) - 0.1);
+    const before = this.yaw;
+    this.yaw = wrapAngle(this.yaw + wrapAngle(n.yaw - this.yaw) * (far ? 1 : damp(12, dt)));
+    this.yawRate = wrapAngle(this.yaw - before) / Math.max(dt, 1e-4);
+    this.pitch += (n.pitch - this.pitch) * damp(12, dt); this.roll += (n.roll - this.roll) * damp(12, dt);
+    this.steer += (n.steer - this.steer) * damp(12, dt);
+    this.boosting = n.boost; this.drifting = n.drift; this.braking = n.brake; this.nitro = n.nitro;
+    Object.assign(this.controls, { throttle: +n.gas, brake: +n.brake, steer: n.steer, drift: n.drift, nitro: n.boost });
+    this.speed = Math.hypot(n.vx, n.vz);
+    this.forward = n.vx * this.fx + n.vz * this.fz;
+    this.slip = this.speed > 3 ? Math.atan2(n.vx * this.fz - n.vz * this.fx, Math.abs(this.forward)) : 0;
+    this.spec.wheels.forEach((w, i) => {
+      const gx = this.pos.x + this.fx * w.z + this.fz * w.x, gz = this.pos.z + this.fz * w.z - this.fx * w.x;
+      this.wheelY[i] += (clamp(terrain.height(gx, gz) - (this.pos.y - w.z * Math.sin(this.pitch) + w.x * Math.sin(this.roll)), -0.24, 0.3) - this.wheelY[i]) * damp(40, dt);
+      this.wheelSpin[i] += (this.forward / w.r) * dt;
+    });
+    this.grounded = this.pos.y - terrain.height(this.pos.x, this.pos.z) < 0.45 ? 4 : 0;
+    const wet = clamp(-terrain.height(this.pos.x, this.pos.z) / 0.2, 0, 1);
+    if (wet > 0.3 && this.wet <= 0.3 && this.speed > 6) this.events.splash = clamp(this.speed / 40, 0.2, 1);
+    this.wet = wet;
+    this.locate(dt, track);
+    this.updateQuat();
+  }
 
   addNitro(v: number) { this.nitro = Math.min(1, this.nitro + v); }
 

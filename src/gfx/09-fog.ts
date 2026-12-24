@@ -16,16 +16,14 @@ import { SUN_DIR } from './tech';
  * light added (rgb) and light let through (a).
  */
 export const FOG_GLSL = /* glsl */ `
-  const float FOG_D = 0.0033, FOG_H = 30.0, FOG_B = 0.0002;
   /** Optical depth from ro along rd over distance t. */
   float fogDepth(vec3 ro, vec3 rd, float t) {
-    float k = abs(rd.y) < 1e-4 ? 1e-4 : rd.y, x = clamp(k * t / FOG_H, -30.0, 30.0);
-    return FOG_D * exp(-max(ro.y, 0.0) / FOG_H) * t * (abs(x) < 1e-3 ? 1.0 : (1.0 - exp(-x)) / x) + FOG_B * t;
+    float k = abs(rd.y) < 1e-4 ? 1e-4 : rd.y, x = clamp(k * t / uFog.y, -30.0, 30.0);
+    return uFog.x * exp(-max(ro.y, 0.0) / uFog.y) * t * (abs(x) < 1e-3 ? 1.0 : (1.0 - exp(-x)) / x) + uFog.z * t;
   }
   float hg(float c, float g) { return (1.0 - g * g) / (12.566 * pow(1.0 + g * g - 2.0 * g * c, 1.5)); }
-  vec3 fogSun(vec3 rd) { float c = dot(rd, uSunDir); return uSunColor * vec3(1.0, 0.74, 0.50) * (0.11 * hg(c, 0.66) + 1.15 * hg(c, 0.10)); }
-  const vec3 FOG_AMB = vec3(0.20, 0.140, 0.120);
-  vec3 fogColor(vec3 rd) { return FOG_AMB + fogSun(rd) * 0.75; }
+  vec3 fogSun(vec3 rd) { float c = dot(rd, uSunDir); return uSunColor * uFogTint * (0.11 * hg(c, 0.66) + 1.15 * hg(c, 0.10)); }
+  vec3 fogColor(vec3 rd) { return uFogLight + fogSun(rd) * 0.75; }
 `;
 
 export class VolumetricFog {
@@ -48,9 +46,9 @@ export class VolumetricFog {
         float k = (float(i) + 1.0) / float(FOG_STEPS), next = T * k * k, mid = mix(prev, next, 0.15 + 0.7 * j);
         vec3 p = uCamPos + rd * mid;
         float n = texture2D(uNoise, p.xz * 0.006 + uTime * vec2(0.0035, -0.002) + p.y * 0.01).a;
-        float d = (FOG_D * exp(-max(p.y, 0.0) / FOG_H) * mix(0.35, 1.65, smoothstep(0.32, 0.68, n)) + FOG_B) * (next - prev);
+        float d = (uFog.x * exp(-max(p.y, 0.0) / uFog.y) * mix(0.35, 1.65, smoothstep(0.32, 0.68, n)) + uFog.z) * (next - prev);
         float vis = shade ? sunTap(p, 0.0) : 1.0, a = 1.0 - exp(-d);
-        sum += tr * a * (FOG_AMB + sunL * vis);
+        sum += tr * a * (uFogLight + sunL * vis);
         tr *= 1.0 - a; prev = next;
       }
       if (t > T) {
@@ -65,7 +63,7 @@ export class VolumetricFog {
           ws += w; w *= 0.94; q += step2;
         }
         vec2 r = (uSunUv.xy - vUv) * vec2(uRes.x / uRes.y, 1.0);
-        sum += uSunColor * vec3(1.0, 0.70, 0.42) * pow(open / ws, 2.2) * exp(-dot(r, r) * 3.4) * 0.050 * uSunUv.z * (1.0 - tr * 0.45);
+        sum += uSunColor * uFogTint * vec3(1.0, 0.95, 0.84) * pow(open / ws, 2.2) * exp(-dot(r, r) * 3.4) * 0.050 * uSunUv.z * (1.0 - tr * 0.45);
       }
       gl_FragColor = vec4(sum, tr);
     }`, { defines: { FOG_STEPS: 16 } });
@@ -133,5 +131,5 @@ PARTICLE_HOOK.body += /* glsl */ `
   if (lit && uTFog > 0.5) {
     vec3 rd = vWPos - cameraPosition; float l = length(rd); rd /= l;
     float a = 1.0 - exp(-fogDepth(cameraPosition, rd, l));
-    col = mix(col, FOG_AMB + fogSun(rd) * mix(0.3, 0.9, vLit), a);
+    col = mix(col, uFogLight + fogSun(rd) * mix(0.3, 0.9, vLit), a);
   }`;

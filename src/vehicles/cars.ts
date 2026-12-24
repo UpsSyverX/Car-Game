@@ -7,18 +7,24 @@ export interface CarSpec {
   name: string;
   /** Colour used for UI accents. */
   tint: string;
-  body: () => BufferGeometry;
+  /** `paint` recolours the main panels; only the buggy uses it. */
+  body: (paint?: number) => BufferGeometry;
   wheels: WheelSpec[];
   rim: Finish;
   spokes: number;
   exhausts: { p: V3; d: V3 }[];
-  flag?: V3;
+  /** Where the flag hangs, at the top of its pole. */
+  flag: V3;
   mass: number;
   /** Half length and half width for collisions. */
   half: [number, number];
 }
 
-const TEAL = finish(0x1b8f8a, 0.25, 0.5, 0.62);
+const TEAL = 0x1b8f8a;
+/** The same paint, older and darker. */
+const faded = (c: number) => { const k = (n: number) => Math.round(((c >> n) & 255) * 0.8) << n; return k(16) | k(8) | k(0); };
+/** Whip pole for the flag. */
+const pole = (b: Builder, [x, y, z]: V3, foot: V3) => b.bar(F.steel, foot, [x, y + 0.04, z], 0.016, 6).sphere(F.chrome, 0.035, [x, y + 0.05, z], 8);
 
 /** V8 with a blower: block, valve covers, headers, scoop. Origin at the crank. */
 function v8(b: Builder, [x, y, z]: V3, s = 1) {
@@ -73,8 +79,8 @@ const lamp = (b: Builder, p: V3, r = 0.11) =>
 const tail = (b: Builder, x: number, y: number, z: number, w = 0.2, h = 0.1) =>
   b.box(F.iron, [w + 0.06, h + 0.06, 0.08], [x, y, z + 0.03]).box(F.tail, [w, h, 0.05], [x, y, z - 0.02], [0, 0, 0], 0.02);
 
-function buggy(): BufferGeometry {
-  const b = new Builder(), T = TEAL, D = finish(0x157570, 0.25, 0.55, 0.8), R = F.rusty;
+function buggy(paint = TEAL): BufferGeometry {
+  const b = new Builder(), T = finish(paint, 0.25, 0.5, 0.62), D = finish(faded(paint), 0.25, 0.55, 0.8), R = F.rusty;
   // Tub and nose.
   b.box(F.iron, [1.05, 0.1, 3.3], [0, 0.42, -0.05]);
   b.wedge(T, [1.06, 0.36, 1.35], [0.8, 0.94], [0, -0.05], [0, 0.63, 1.2]);
@@ -128,8 +134,7 @@ function buggy(): BufferGeometry {
   b.tube(F.steel, [[-0.72, 0.42, 1.95], [-0.5, 0.42, 2.36], [0.5, 0.42, 2.36], [0.72, 0.42, 1.95]], 0.045).tube(F.steel, [[-0.46, 0.42, 2.36], [-0.36, 0.84, 2.34], [0.36, 0.84, 2.34], [0.46, 0.42, 2.36]], 0.035);
   b.tube(R, [[-0.74, 0.5, -1.62], [-0.5, 0.5, -1.92], [0.5, 0.5, -1.92], [0.74, 0.5, -1.62]], 0.045);
   b.box(R, [0.5, 0.2, 0.03], [0, 0.66, -1.72], [0.1, 0, 0]);
-  // Whip pole for the flag.
-  b.bar(F.steel, [-0.5, 0.8, -1.55], [-0.52, 3.02, -1.78], 0.016, 6).sphere(F.chrome, 0.035, [-0.52, 3.03, -1.78], 8);
+  pole(b, [-0.52, 2.98, -1.78], [-0.5, 0.8, -1.55]);
   return b.build();
 }
 
@@ -155,6 +160,7 @@ function plow(): BufferGeometry {
   b.cyl(F.rubber, 0.42, 0.26, [0.1, 1.05, -1.05], [0.3, 0, 0.2], 20);
   b.box(finish(0xb09a62, 0.5, 0.6, 0.7), [2.1, 0.62, 0.09], [0, 0.6, 2.42], [-0.18, 0, 0]).box(F.steel, [2.14, 0.08, 0.16], [0, 0.32, 2.5]);
   for (let i = 0; i < 7; i++) b.cone(F.steel, 0.06, 0.32, [-0.9 + i * 0.3, 0.36, 2.66], [Math.PI / 2, 0, 0]);
+  pole(b, [-0.7, 3.05, -2.3], [-0.72, 1.0, -2.1]);
   return b.build();
 }
 
@@ -180,6 +186,7 @@ function muscle(): BufferGeometry {
   b.box(F.chrome, [1.7, 0.12, 0.12], [0, 0.46, 2.2]).box(F.chrome, [1.7, 0.12, 0.12], [0, 0.5, -2.3]);
   b.box(F.black, [1.3, 0.2, 0.04], [0, 0.7, 2.13]);
   b.box(P, [1.7, 0.04, 0.34], [0, 1.24, -2.1], [-0.18, 0, 0]).bars(F.iron, [0.6, 0.9, -2.0], [0.6, 1.23, -2.1], 0.03);
+  pole(b, [-0.74, 2.75, -2.3], [-0.72, 0.85, -2.05]);
   return b.build();
 }
 
@@ -205,6 +212,7 @@ function van(): BufferGeometry {
   for (let i = 0; i < 6; i++) b.bar(R, [-0.25, 0.95 + i * 0.22, -1.99], [0.25, 0.95 + i * 0.22, -1.99], 0.02);
   b.box(F.steel, [1.9, 0.2, 0.12], [0, 0.6, 1.92]);
   for (let i = 0; i < 6; i++) b.cone(F.bone, 0.05, 0.26, [-0.7 + i * 0.28, 0.76, 1.98], [0.7, 0, 0]);
+  pole(b, [-0.7, 3.5, -2.0], [-0.7, 1.9, -1.7]);
   return b.build();
 }
 
@@ -228,6 +236,7 @@ function needle(): BufferGeometry {
   }
   b.bar(F.chrome, [-0.3, 1.42, -0.62], [0.3, 1.42, -0.62], 0.03);
   b.box(P, [1.6, 0.05, 0.5], [0, 1.72, -2.1], [-0.14, 0, 0]);
+  pole(b, [-0.72, 2.95, -2.35], [-0.7, 1.6, -2.05]);
   return b.build();
 }
 
@@ -253,6 +262,7 @@ function sixer(): BufferGeometry {
   b.box(F.steel, [1.8, 0.26, 0.14], [0, 0.6, 2.42]);
   b.box(F.iron, [1.0, 0.1, 0.12], [0, 0.72, -2.68]);
   for (const x of [-0.45, 0, 0.45]) lamp(b, [x, 1.76, 1.2], 0.09);
+  pole(b, [-0.8, 3.2, -2.75], [-0.85, 1.2, -2.5]);
   return b.build();
 }
 
@@ -269,9 +279,9 @@ export const PLAYER: CarSpec = {
 };
 
 export const RIVALS: CarSpec[] = [
-  { name: 'PLOWJAW', tint: '#d9782a', body: plow, rim: F.rusty, spokes: 5, wheels: four(0.95, 1.3, -1.35, 0.54, 0.4), exhausts: [{ p: [-0.62, 2.22, -0.72], d: [0, 1, -0.6] }, { p: [0.62, 2.22, -0.72], d: [0, 1, -0.6] }], mass: 1.35, half: [2.4, 1.05] },
-  { name: 'MOTHER RUST', tint: '#c23a30', body: muscle, rim: F.chrome, spokes: 5, wheels: four(0.92, 1.35, -1.4, 0.42, 0.32, 0.5, 0.42), exhausts: [back(-1, 0.34, -0.95, 0), back(1, 0.34, -0.95, 0)], mass: 1.1, half: [2.25, 1.02] },
-  { name: 'TIN PRIEST', tint: '#a9a68f', body: van, rim: F.iron, spokes: 8, wheels: four(0.95, 1.25, -1.3, 0.5, 0.36), exhausts: [back(-0.82, 0.5, -2.12), back(0.82, 0.5, -2.12)], mass: 1.3, half: [2.05, 1.02] },
-  { name: 'NEEDLE', tint: '#e0b92f', body: needle, rim: F.chrome, spokes: 12, wheels: four(0.92, 2.05, -1.2, 0.38, 0.24, 0.6, 0.56), exhausts: [back(0, 1.12, -2.45, 0)], mass: 0.85, half: [2.5, 1.05] },
-  { name: 'SIX-TOE', tint: '#5f86b3', body: sixer, rim: finish(0xa39b88, 0.8, 0.5, 0.6), spokes: 6, wheels: [...four(0.92, 1.75, -1.1, 0.5, 0.38), { x: 0.92, z: -2.1, r: 0.5, w: 0.38 }, { x: -0.92, z: -2.1, r: 0.5, w: 0.38 }], exhausts: [{ p: [-0.78, 2.58, 0.26], d: [0, 1, -0.6] }, { p: [0.78, 2.58, 0.26], d: [0, 1, -0.6] }], mass: 1.5, half: [2.6, 1.0] },
+  { flag: [-0.7, 3.05, -2.3], name: 'PLOWJAW', tint: '#d9782a', body: plow, rim: F.rusty, spokes: 5, wheels: four(0.95, 1.3, -1.35, 0.54, 0.4), exhausts: [{ p: [-0.62, 2.22, -0.72], d: [0, 1, -0.6] }, { p: [0.62, 2.22, -0.72], d: [0, 1, -0.6] }], mass: 1.35, half: [2.4, 1.05] },
+  { flag: [-0.74, 2.75, -2.3], name: 'MOTHER RUST', tint: '#c23a30', body: muscle, rim: F.chrome, spokes: 5, wheels: four(0.92, 1.35, -1.4, 0.42, 0.32, 0.5, 0.42), exhausts: [back(-1, 0.34, -0.95, 0), back(1, 0.34, -0.95, 0)], mass: 1.1, half: [2.25, 1.02] },
+  { flag: [-0.7, 3.5, -2.0], name: 'TIN PRIEST', tint: '#a9a68f', body: van, rim: F.iron, spokes: 8, wheels: four(0.95, 1.25, -1.3, 0.5, 0.36), exhausts: [back(-0.82, 0.5, -2.12), back(0.82, 0.5, -2.12)], mass: 1.3, half: [2.05, 1.02] },
+  { flag: [-0.72, 2.95, -2.35], name: 'NEEDLE', tint: '#e0b92f', body: needle, rim: F.chrome, spokes: 12, wheels: four(0.92, 2.05, -1.2, 0.38, 0.24, 0.6, 0.56), exhausts: [back(0, 1.12, -2.45, 0)], mass: 0.85, half: [2.5, 1.05] },
+  { flag: [-0.8, 3.2, -2.75], name: 'SIX-TOE', tint: '#5f86b3', body: sixer, rim: finish(0xa39b88, 0.8, 0.5, 0.6), spokes: 6, wheels: [...four(0.92, 1.75, -1.1, 0.5, 0.38), { x: 0.92, z: -2.1, r: 0.5, w: 0.38 }, { x: -0.92, z: -2.1, r: 0.5, w: 0.38 }], exhausts: [{ p: [-0.78, 2.58, 0.26], d: [0, 1, -0.6] }, { p: [0.78, 2.58, 0.26], d: [0, 1, -0.6] }], mass: 1.5, half: [2.6, 1.0] },
 ];

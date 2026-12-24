@@ -1,7 +1,7 @@
 // Drawing cost of a preset on a phone-sized screen, as time per frame in the software renderer. Only useful to compare versions.
-// PORT=5173 node tools/cost.cjs [preset] [outDir]
+// PORT=5173 node tools/cost.cjs [preset] [outDir] [map]
 const { chromium, devices } = require('playwright');
-const [, , preset = 'low', out] = process.argv;
+const [, , preset = 'low', out, map = 'canyon'] = process.argv;
 (async () => {
   const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
   try {
@@ -9,6 +9,7 @@ const [, , preset = 'low', out] = process.argv;
     p.on('console', (m) => { if (m.type() === 'error') console.log(m.text().slice(0, 900)); });
     p.on('pageerror', (e) => { console.log('page error', e.stack || e.message); process.exit(1); });
     await p.goto(`http://localhost:${process.env.PORT || 5173}/?manual`); await p.waitForFunction(() => window.game, null, { timeout: 90000 });
+    await p.evaluate((m) => { game.rules = { ...game.rules, map: m }; game.loadMap(m); game.crew(game.soloField()); }, map);
     let sum = 0;
     for (const f of [0.03, 0.2, 0.33, 0.58, 0.8]) {
       const r = await p.evaluate(([preset, f]) => {

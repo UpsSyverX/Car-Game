@@ -42,6 +42,9 @@ export class Hud {
     this.set(this.timeS, 'Total ' + formatTime(e.finish ?? time));
   }
 
+  private readonly note = el('div.hud-wait');
+  /** A line that stays until it is replaced; '' clears it. */
+  wait(text: string) { if (!this.note.parentNode) this.root.append(this.note); this.set(this.note, text); }
   toast(text: string) { this.pop.textContent = text; replay(this.pop, 'show'); }
   banner(text: string) { this.ban.textContent = text; replay(this.ban, 'show'); }
   tick(text: string) { this.count.textContent = text; replay(this.count, 'tick'); }

@@ -1,6 +1,7 @@
 import { BackSide, Mesh, PMREMGenerator, Scene, SphereGeometry, type Texture, type WebGLRenderer } from 'three';
 import { SKY_GLSL } from '../world/sky';
 import { uNoise } from './01-noise';
+import { GROUND_ROUGH } from './grounds';
 import type { SurfaceModule } from './materials';
 import { passMaterial } from './pipeline';
 import { U } from './tech';
@@ -10,14 +11,14 @@ export const ENVIRONMENT_GLSL = /* glsl */ `
     ${SKY_GLSL}
     vec3 environment(vec3 d) {
       // Less blue than the visible sky: canyon shade is filled by light bounced off red rock.
-      vec3 c = skyGradient(d) * mix(vec3(1.0), vec3(1.08, 0.86, 0.68), smoothstep(0.1, 0.7, d.y));
+      vec3 c = skyGradient(d) * mix(vec3(1.0), mix(vec3(1.0), normalize(uWall + 0.12) * 1.75, 0.55), smoothstep(0.1, 0.7, d.y));
       // A ring of canyon walls, so chrome has a horizon to reflect and ambient light is not a full dome.
       float a = atan(d.x, d.z) / 6.2831853, sunSide = max(dot(normalize(d.xz), normalize(uSunDir.xz)), 0.0);
       float ridge = 0.12 + 0.34 * texture2D(uNoise, vec2(a, 0.31)).r - 0.14 * pow(sunSide, 6.0);
-      vec3 wall = mix(vec3(0.78, 0.33, 0.16), vec3(0.27, 0.12, 0.08), smoothstep(-0.5, 0.7, dot(normalize(d.xz), normalize(uSunDir.xz))));
+      vec3 wall = mix(uWall, uWallShade, smoothstep(-0.5, 0.7, dot(normalize(d.xz), normalize(uSunDir.xz))));
       wall *= 0.8 + 0.5 * texture2D(uNoise, vec2(0.4, d.y * 0.6)).r;
       c = mix(wall, c, smoothstep(ridge - 0.012, ridge + 0.012, d.y));
-      vec3 floorCol = vec3(0.46, 0.25, 0.14) * (0.75 + 0.5 * texture2D(uNoise, d.xz / max(-d.y, 0.05) * 0.12).r);
+      vec3 floorCol = uFloor * (0.75 + 0.5 * texture2D(uNoise, d.xz / max(-d.y, 0.05) * 0.12).r);
       c = mix(floorCol, c, smoothstep(-0.03, 0.0, d.y));
       return c;
     }`;
@@ -26,7 +27,9 @@ export const ENVIRONMENT_GLSL = /* glsl */ `
  * 3. Roughness maps. Switches the surfaces from toon light to physically based shading: a roughness and
  * metalness value per pixel, lit by the sun and by an environment map rendered from the game's own sky.
  */
+let envRT: { dispose(): void } | null = null;
 export function bakeEnvironment(renderer: WebGLRenderer): Texture {
+  envRT?.dispose();
   const scene = new Scene();
   const mat = passMaterial({ uNoise }, /* glsl */ `
     varying vec3 vDir; uniform sampler2D uNoise;
@@ -35,7 +38,8 @@ export function bakeEnvironment(renderer: WebGLRenderer): Texture {
   scene.add(new Mesh(new SphereGeometry(10, 48, 24), mat));
   U.uTime.value = 0;
   const pmrem = new PMREMGenerator(renderer);
-  const env = pmrem.fromScene(scene, 0.01).texture;
+  const rt = pmrem.fromScene(scene, 0.01), env = rt.texture;
+  envRT = rt;
   pmrem.dispose(); mat.dispose();
   return env;
 }
@@ -46,8 +50,11 @@ export const roughnessModule: SurfaceModule = {
       ground: /* glsl */ `
         #ifndef LITE
         if (uTRough > 0.5) {
+          ${GROUND_ROUGH}
+          #if BIOME == 0
           rough = 0.94 - rutMask * 0.16;
           rough = mix(rough, 0.24, wetness * smoothstep(0.75, 0.3, texture2D(uNoise, vWPos.xz * 0.09).r + 0.1));
+          #endif
         }
         #endif`,
       rock: /* glsl */ `

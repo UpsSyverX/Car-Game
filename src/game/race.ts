@@ -13,13 +13,11 @@ export interface Entry {
   /** Furthest distance reached, so reversing over the line cannot add laps. */
   best: number;
   finish: number | null;
-  estimated: boolean;
   wrongWay: number;
   /** Cut across to another part of the lap: nothing counts until the car returns or is put back. */
   off: boolean;
 }
 
-export const LAPS = 3;
 /** Longest jump along the lap, in metres, that still counts as following the course. */
 const MAX_CUT = 130;
 
@@ -29,13 +27,13 @@ export class Race {
   onLap: (e: Entry) => void = () => {};
   onFinish: (e: Entry) => void = () => {};
 
-  constructor(private readonly track: Track, readonly laps = LAPS) {}
+  constructor(private readonly track: Track, readonly laps = 3) {}
 
   start(cars: readonly Car[]) {
     this.time = 0;
     this.entries = cars.map((car) => {
       const s = car.track.s, dist = s > this.track.length / 2 ? s - this.track.length : s;
-      return { car, dist, lastS: s, lap: 1, lapStart: 0, laps: [], best: dist, finish: null, estimated: false, wrongWay: 0, off: false };
+      return { car, dist, lastS: s, lap: 1, lapStart: 0, laps: [], best: dist, finish: null, wrongWay: 0, off: false };
     });
   }
 
@@ -51,6 +49,7 @@ export class Race {
     this.time += dt;
     const L = this.track.length;
     for (const e of this.entries) {
+      if (e.car.net) continue; // its own machine keeps count
       const s = e.car.track.s, d = mod(s - e.lastS + L / 2, L) - L / 2;
       // Short cuts over sand are slow and allowed; skipping a whole section is not.
       e.off = Math.abs(d) > (e.off ? 60 : MAX_CUT);
@@ -72,6 +71,14 @@ export class Race {
     }
   }
 
+  /** News about a car that runs elsewhere. */
+  report(car: Car, dist: number, finish: number | null, bestLap: number | null) {
+    const e = this.entries[car.index];
+    e.dist = dist; e.lastS = car.track.s;
+    e.lap = Math.min(this.laps, Math.max(1, Math.floor(dist / this.track.length) + 1));
+    if (finish !== null && e.finish === null) { e.finish = finish; e.laps = bestLap === null ? [] : [bestLap]; }
+  }
+
   /** Finished cars by time, then everyone else by distance. */
   order(): Entry[] {
     return [...this.entries].sort((a, b) =>
@@ -83,7 +90,7 @@ export class Race {
   results() {
     const L = this.track.length * this.laps;
     return this.order().map((e, i) => ({
-      place: i + 1, name: e.car.spec.name, tint: e.car.spec.tint, player: e.car.index === 0,
+      place: i + 1, index: e.car.index, player: e.car.index === 0,
       time: e.finish ?? this.time + (L - e.dist) / Math.max(e.dist / Math.max(this.time, 1), 12),
       best: e.laps.length ? Math.min(...e.laps) : null, projected: e.finish === null,
     }));

@@ -17,7 +17,7 @@ const tests = {
   async lab(b) {
     const p = await open(b, { viewport: { width: 1120, height: 630 } });
     await p.evaluate(() => game.setQuality('medium'));
-    await p.click('text=Start race'); await frames(p, 300);
+    await p.click('.menu .btn.main'); await frames(p, 300);
     await p.keyboard.press('g');
     ok('G opens the lab', await p.isVisible('.lab'));
     ok('11 switches', (await p.locator('.tog').count()) === 11);
@@ -59,7 +59,7 @@ const tests = {
       await p.evaluate(() => game.setQuality('low')); await frames(p, 2);
       ok(name + ': no sound before a tap', await p.evaluate(() => !game.audio.running));
       await p.screenshot({ path: `${out}/phone_${name}_menu.png` });
-      await p.tap('text=Start race'); await p.waitForTimeout(150);
+      await p.tap('.menu .btn.main'); await p.waitForTimeout(150);
       ok(name + ': sound runs after the tap', await p.evaluate(() => game.audio.running));
       ok(name + ': on its side', (await p.evaluate(() => document.querySelector('#app').classList.contains('turned'))) === up);
       ok(name + ': canvas fills the long side', await p.evaluate(() => Math.abs(game.chase.camera.aspect - Math.max(innerWidth, innerHeight) / Math.min(innerWidth, innerHeight)) < 0.01));

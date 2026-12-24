@@ -1,91 +1,219 @@
 import type { StickMode } from '../core/input';
 import type { QualityMode } from '../core/quality';
 import { formatTime, type Race } from '../game/race';
+import { LAP_CHOICES, RIVAL_CHOICES, TOP_CHOICES, type Racer, type Rules } from '../game/setup';
+import { css, FLAGS, PAINTS, type Swatch } from '../game/style';
+import type { Group } from '../net/group';
+import { MAPS, type MapDef, type MapId } from '../world/maps';
 import { el } from './dom';
 
-export interface MenuActions {
-  start(): void; resume(): void; restart(): void; quit(): void; lab(): void; demo(): void; mute(): boolean;
-  quality(m: QualityMode): void;
-  stick(m: StickMode): void;
+export interface Look { name: string; paint: number; flag: number }
+export interface Actions {
+  race(): void; resume(): void; restart(): void; quit(): void; lab(): void; demo(): void; mute(): boolean;
+  quality(m: QualityMode): void; stick(m: StickMode): void;
+  /** Settings of the next solo race, or of the group when leading one. */
+  rules(r: Rules): void; look(l: Look): void;
+  /** A panel opened or closed over the start page. */
+  view(which: Panel | null): void;
+  createGroup(): void; joinGroup(code: string): void; leaveGroup(): void; startGroup(): void; backToGroup(): void;
 }
-const MODES: [QualityMode, string][] = [['auto', 'Auto'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High']];
+export type Panel = 'garage' | 'rules' | 'settings' | 'friends';
+type Screen = 'menu' | 'pause' | 'results' | Panel;
 
+const MODES: [QualityMode, string][] = [['auto', 'Auto'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High']];
 const STICKS: [StickMode, string][] = [['round', 'Round stick'], ['slider', 'Slider, auto gas']];
 
-function picker<T extends string>(label: string, options: [T, string][], pick: (m: T) => void) {
-  const btns = options.map(([m, t]) => el('button', { type: 'button', 'aria-pressed': 'false', onclick: () => pick(m) }, t));
+function picker<T extends string | number>(label: string, options: readonly (readonly [T, string])[], pick: (m: T) => void) {
+  const btns = options.map(([m, t]) => el<'button'>('button', { type: 'button', 'aria-pressed': 'false', onclick: () => pick(m) }, t));
   const root = el('div.seg', { role: 'group', 'aria-label': label }, ...btns);
-  return { root, set: (m: T) => btns.forEach((b, i) => b.setAttribute('aria-pressed', String(options[i][0] === m))) };
+  return { root, set: (m: T) => btns.forEach((b, i) => b.setAttribute('aria-pressed', String(options[i][0] === m))), enable: (on: boolean) => btns.forEach((b) => { b.disabled = !on; }) };
 }
 export const qualityPicker = (pick: (m: QualityMode) => void) => picker('Graphics quality', MODES, pick);
+const field = (label: string, ...kids: Node[]) => el('div.field', {}, el('span.label', {}, label), ...kids);
+
+function swatches(label: string, list: readonly Swatch[], pick: (i: number) => void) {
+  const btns = list.map((s, i) => { const b = el<'button'>('button', { type: 'button', 'aria-label': s.name, 'aria-pressed': 'false', title: s.name, onclick: () => pick(i) }); b.style.setProperty('--c', css(s.color)); return b; });
+  return { root: el('div.swatches', { role: 'group', 'aria-label': label }, ...btns), set: (i: number) => btns.forEach((b, k) => b.setAttribute('aria-pressed', String(k === i))), block: (used: readonly number[]) => btns.forEach((b, k) => { b.disabled = used.includes(k); }) };
+}
+
+/** Outline of a track, seen from above. */
+function outline(m: MapDef): SVGElement {
+  const P = m.control.map(([x, z]) => [-x, -z]), xs = P.map((p) => p[0]), ys = P.map((p) => p[1]), x0 = Math.min(...xs), y0 = Math.min(...ys), w = Math.max(...xs) - x0, h = Math.max(...ys) - y0, pad = Math.max(w, h) * 0.07;
+  const ns = 'http://www.w3.org/2000/svg', svg = document.createElementNS(ns, 'svg'), path = document.createElementNS(ns, 'path');
+  svg.setAttribute('viewBox', `${x0 - pad} ${y0 - pad} ${w + pad * 2} ${h + pad * 2}`); svg.setAttribute('aria-hidden', 'true');
+  // Midpoints joined by curves round off the corners.
+  const mid = (i: number) => { const a = P[i % P.length], b = P[(i + 1) % P.length]; return `${((a[0] + b[0]) / 2).toFixed(0)} ${((a[1] + b[1]) / 2).toFixed(0)}`; };
+  path.setAttribute('d', `M${mid(0)}` + P.map((_, i) => { const q = P[(i + 1) % P.length]; return `Q${q[0]} ${q[1]} ${mid(i + 1)}`; }).join('') + 'Z');
+  svg.append(path);
+  return svg;
+}
+function mapCards(pick: (id: MapId) => void) {
+  const btns = MAPS.map((m) => {
+    const b = el<'button'>('button.map', { type: 'button', 'aria-pressed': 'false', title: m.blurb, onclick: () => pick(m.id) }, outline(m), el('span', {}, m.name));
+    m.card.forEach((c, i) => b.style.setProperty(`--m${i}`, c));
+    return b;
+  });
+  return { root: el('div.maps', { role: 'group', 'aria-label': 'Track' }, ...btns), set: (id: MapId) => btns.forEach((b, i) => b.setAttribute('aria-pressed', String(MAPS[i].id === id))), enable: (on: boolean) => btns.forEach((b) => { b.disabled = !on; }) };
+}
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+export const describe = (r: Rules) => `${plural(r.laps, 'lap', 'laps')}, ${r.top} km/h, ${r.rivals ? plural(r.rivals, 'rival', 'rivals') : 'no rivals'}`;
+
+/** Laps, top speed and computer cars. */
+function rulesForm(change: (r: Rules) => void) {
+  let now!: Rules;
+  const laps = picker('Laps', LAP_CHOICES.map((n) => [n, String(n)] as const), (n) => change({ ...now, laps: n }));
+  const top = picker('Top speed', TOP_CHOICES.map((n) => [n, String(n)] as const), (n) => change({ ...now, top: n }));
+  const rivals = picker('Computer rivals', RIVAL_CHOICES.map((n) => [n, n ? String(n) : 'None'] as const), (n) => change({ ...now, rivals: n }));
+  return {
+    nodes: [field('Laps', laps.root), field('Top speed, km/h', top.root), field('Computer rivals', rivals.root)],
+    set: (r: Rules) => { now = r; laps.set(r.laps); top.set(r.top); rivals.set(r.rivals); },
+    enable: (on: boolean) => [laps, top, rivals].forEach((p) => p.enable(on)),
+  };
+}
 
 export class Screens {
-  private readonly pickers: ReturnType<typeof qualityPicker>[] = [];
-  private readonly sticks: { set(m: StickMode): void }[] = [];
   private readonly mutes: HTMLElement[] = [];
+  private readonly quals: { set(m: QualityMode): void }[] = [];
+  private readonly sticks: { set(m: StickMode): void }[] = [];
+  private readonly flagSets: { set(i: number): void }[] = [];
   private readonly body = el('tbody');
   private readonly title = el('h2');
   private readonly line = el('p');
-  readonly menu; readonly pause; readonly results;
-  readonly root;
+  private readonly again: HTMLElement; private readonly toGroup: HTMLElement; private readonly toMenu: HTMLElement; private readonly restart: HTMLElement; private readonly pauseTitle = el('h2', {}, 'Paused');
+  private readonly cards; private readonly soloRules; private readonly summary;
+  private readonly paints; private readonly names: HTMLInputElement[] = []; private readonly groupName: HTMLElement;
+  private readonly friendsBody = el('div.stack');
+  private readonly groupCards; private readonly groupRules; private readonly groupFlags;
+  private look: Look = { name: '', paint: 0, flag: 0 };
+  private rules!: Rules;
+  private open: Screen | null = null;
+  readonly el: Record<Screen, HTMLElement>;
+  readonly loading = el('div.loading', { hidden: true, role: 'status' }, 'Loading');
+  readonly root: HTMLElement[];
 
-  constructor(on: MenuActions, muted: boolean) {
-    const quality = () => {
-      const p = qualityPicker(on.quality);
-      this.pickers.push(p);
-      return el('div.row', {}, el('span.label', {}, 'Graphics'), p.root);
-    };
-    const stick = () => {
-      const p = picker('Touch steering', STICKS, on.stick);
-      this.sticks.push(p);
-      return el('div.row.touch-only', {}, el('span.label', {}, 'Steering'), p.root);
-    };
-    const mute = () => {
-      const b = el('button.btn', { type: 'button', onclick: () => this.setMuted(on.mute()) });
-      this.mutes.push(b);
-      return b;
-    };
-    const btn = (t: string, f: () => void, main = false) => el(main ? 'button.btn.main' : 'button.btn', { type: 'button', onclick: f }, t);
+  constructor(private readonly on: Actions, muted: boolean) {
+    const btn = (t: string, f: () => void, cls = '') => el<'button'>('button.btn' + cls, { type: 'button', onclick: f }, t);
+    const mute = () => { const b = btn('', () => this.setMuted(on.mute())); this.mutes.push(b); return b; };
+    const quality = () => { const p = qualityPicker(on.quality); this.quals.push(p); return field('Graphics', p.root); };
+    const stick = () => { const p = picker('Touch steering', STICKS, on.stick); this.sticks.push(p); const f = field('Steering', p.root); f.classList.add('touch-only'); return f; };
+    const flags = () => { const f = swatches('Flag', FLAGS, (i) => this.setLook({ ...this.look, flag: i }, true)); this.flagSets.push(f); return f; };
+    const panel = (title: string, ...kids: Node[]) => el('section.screen.panel', { hidden: true, 'aria-label': title }, el('header', {}, el('h2', {}, title), btn('Done', () => this.show('menu'), '.quiet')), ...kids);
     const key = (k: string, t: string) => [el('b', {}, k), el('span', {}, t)];
-    this.menu = el('section.screen', { 'aria-label': 'Main menu' },
+
+    this.cards = mapCards((id) => on.rules({ ...this.rules, map: id }));
+    this.summary = btn('', () => this.show('rules'), '.quiet.summary');
+    const menu = el('section.screen.menu', { 'aria-label': 'Start page' },
       el('div.turn-hint', {}, 'Turn your phone sideways'),
-      el('h1', {}, 'RUSTLINE'),
-      el('p', {}, 'Three laps of red rock canyon against five machines that should not be running. You start last.'),
-      el('div.row', {}, btn('Start race', on.start, true), btn('Graphics Lab', on.lab), btn('Demo mode', on.demo), mute()),
-      quality(), stick(),
-      el('div.keys', {},
-        ...key('W A S D or arrows', 'Drive'), ...key('Space', 'Drift, fills nitro'), ...key('Shift', 'Nitro'),
-        ...key('R', 'Back on the road'), ...key('Esc', 'Pause'), ...key('G  /  V', 'Graphics Lab, demo mode')));
-    this.pause = el('section.screen', { hidden: true, 'aria-label': 'Paused' },
-      el('h2', {}, 'Paused'),
-      el('div.row', {}, btn('Resume', on.resume, true), btn('Restart race', on.restart), btn('Graphics Lab', on.lab), mute(), btn('Quit to menu', on.quit)),
-      quality(), stick());
-    this.results = el('section.screen', { hidden: true, 'aria-label': 'Results' },
-      this.title, this.line,
+      el('header', {}, el('h1', {}, 'RUSTLINE'), el('nav', {}, btn('Garage', () => this.show('garage'), '.quiet'), btn('Settings', () => this.show('settings'), '.quiet'))),
+      el('div.bottom', {}, this.cards.root, el('div.row', {}, btn('Race', on.race, '.main'), btn('Play with friends', () => this.show('friends')), this.summary)));
+
+    this.paints = swatches('Paint', PAINTS, (i) => this.setLook({ ...this.look, paint: i }, true));
+    const nameBox = (id: string) => { const n: HTMLInputElement = el<'input'>('input', { type: 'text', maxlength: '16', id, autocomplete: 'off', placeholder: 'Driver', oninput: () => { this.look = { ...this.look, name: n.value.trim().slice(0, 16) }; on.look(this.look); } }); this.names.push(n); return n; };
+    const garage = panel('Garage', field('Paint', this.paints.root), field('Flag', flags().root), el('div.field', {}, el('label.label', { for: 'driver-name' }, 'Name for friends'), nameBox('driver-name')));
+    this.soloRules = rulesForm(on.rules);
+    const rules = panel('Race settings', ...this.soloRules.nodes);
+    const settings = panel('Settings', quality(), stick(), el('div.row', {}, mute(), btn('Graphics Lab', on.lab), btn('Demo mode', on.demo)),
+      el('div.keys', {}, ...key('W A S D or arrows', 'Drive'), ...key('Space', 'Drift, fills nitro'), ...key('Shift', 'Nitro'), ...key('R', 'Back on the road'), ...key('Esc', 'Pause'), ...key('G', 'Graphics Lab')));
+    this.groupCards = mapCards((id) => on.rules({ ...this.rules, map: id }));
+    this.groupRules = rulesForm(on.rules);
+    this.groupFlags = flags();
+    this.groupName = el('div.field', {}, el('label.label', { for: 'group-name' }, 'Your name'), nameBox('group-name'));
+    const friends = panel('Play with friends', this.friendsBody);
+    friends.classList.add('wide');
+
+    this.restart = btn('Restart race', on.restart);
+    const pause = el('section.screen.pause', { hidden: true, 'aria-label': 'Paused' }, this.pauseTitle,
+      el('div.row', {}, btn('Resume', on.resume, '.main'), this.restart, btn('Graphics Lab', on.lab), mute(), btn('Quit to menu', on.quit)), quality(), stick());
+    this.again = btn('Race again', on.restart, '.main'); this.toGroup = btn('Back to group', on.backToGroup, '.main'); this.toMenu = btn('Main menu', on.quit);
+    const results = el('section.screen.results', { hidden: true, 'aria-label': 'Results' }, this.title, this.line,
       el('table.results', {}, el('thead', {}, el('tr', {}, ...['', 'Driver', 'Best lap'].map((t) => el('th', {}, t)), el('th.n', {}, 'Time'))), this.body),
-      el('div.row', {}, btn('Race again', on.restart, true), btn('Main menu', on.quit)));
-    this.root = [this.menu, this.pause, this.results];
+      el('div.row', {}, this.again, this.toGroup, this.toMenu));
+    this.el = { menu, garage, rules, settings, friends, pause, results };
+    this.root = [...Object.values(this.el), this.loading];
     this.setMuted(muted);
+    this.setShared(false);
   }
 
-  setMuted(m: boolean) { for (const b of this.mutes) b.textContent = m ? 'Sound off' : 'Sound on'; }
-  setQuality(m: QualityMode) { for (const p of this.pickers) p.set(m); }
-
+  setMuted(m: boolean) { for (const b of this.mutes) b.textContent = m ? 'Sound is off' : 'Sound is on'; }
+  setQuality(m: QualityMode) { for (const p of this.quals) p.set(m); }
   setStick(m: StickMode) { for (const p of this.sticks) p.set(m); }
-
-  show(which: 'menu' | 'pause' | 'results' | null) {
-    for (const k of ['menu', 'pause', 'results'] as const) this[k].hidden = k !== which;
-    if (which) this[which].querySelector<HTMLButtonElement>('.main')?.focus({ preventScroll: true });
-    else (document.activeElement as HTMLElement | null)?.blur?.();
+  setRules(r: Rules) { this.rules = r; this.cards.set(r.map); this.soloRules.set(r); this.summary.textContent = describe(r); this.groupCards.set(r.map); this.groupRules.set(r); }
+  setLook(l: Look, tell = false) {
+    this.look = l;
+    this.paints.set(l.paint); for (const f of this.flagSets) f.set(l.flag);
+    for (const n of this.names) if (document.activeElement !== n) n.value = l.name;
+    if (tell) this.on.look(l);
   }
 
-  fillResults(race: Race, record: number | null) {
-    const rows = race.results(), me = rows.find((r) => r.player)!;
-    this.title.textContent = me.place === 1 ? 'You won' : `You finished ${['', '', 'second', 'third', 'fourth', 'fifth', 'sixth'][me.place]}`;
+  get current() { return this.open; }
+  show(which: Screen | null) {
+    const was = this.open;
+    this.open = which;
+    for (const k in this.el) this.el[k as Screen].hidden = k !== which;
+    if (which) (this.el[which].querySelector<HTMLButtonElement>('.main:not([hidden])') ?? this.el[which].querySelector<HTMLButtonElement>('header button'))?.focus({ preventScroll: true });
+    else (document.activeElement as HTMLElement | null)?.blur?.();
+    if (which === 'garage' || which === 'rules' || which === 'settings' || which === 'friends') this.on.view(which);
+    else if (was && which === 'menu') this.on.view(null);
+  }
+  /** Pause means something else when others keep driving. */
+  setShared(on: boolean) { this.pauseTitle.textContent = on ? 'Race goes on' : 'Paused'; this.restart.hidden = on; this.again.hidden = this.toMenu.hidden = on; this.toGroup.hidden = !on; }
+
+  private drawn = '';
+  // ---- friends -----------------------------------------------------------
+  /** Not in a group: join one or open one. */
+  drawFriends(state: { busy?: string; problem?: string; open?: { code: string; by: string; count: number; busy: boolean }[] }) {
+    const sign = JSON.stringify(state);
+    if (sign === this.drawn) return;
+    this.drawn = sign;
+    const code = el<'input'>('input', { type: 'text', id: 'group-code', maxlength: '80', autocomplete: 'off', autocapitalize: 'none', placeholder: 'Code or link' });
+    const join = () => { if (code.value.trim()) this.on.joinGroup(code.value); };
+    code.addEventListener('keydown', (e) => { if (e.key === 'Enter') join(); });
+    const typed = this.friendsBody.querySelector<HTMLInputElement>('#group-code');
+    if (typed) { code.value = typed.value; }
+    const focus = typed && document.activeElement === typed;
+    const kids: Node[] = [];
+    if (state.problem) kids.push(el('p.note', { role: 'alert' }, state.problem));
+    if (state.busy) kids.push(el('p', { role: 'status' }, state.busy));
+    else {
+      if (state.open?.length) kids.push(field('Open groups', el('div.stack', {}, ...state.open.map((g) =>
+        el('button.btn.group', { type: 'button', onclick: () => this.on.joinGroup(g.code) }, el('b', {}, `${g.by}'s group`), el('span', {}, `${plural(g.count, 'player', 'players')}${g.busy ? ', racing' : ''}`))))));
+      kids.push(el('div.row', {}, el('button.btn.main', { type: 'button', onclick: () => this.on.createGroup() }, 'New group')));
+      kids.push(el('div.field', {}, el('label.label', { for: 'group-code' }, 'Got a code or link?'), el('div.row.tight', {}, code, el('button.btn', { type: 'button', onclick: join }, 'Join'))));
+    }
+    this.friendsBody.replaceChildren(...kids);
+    if (focus) code.focus();
+  }
+  /** In a group. */
+  drawGroup(g: Group, link: string) {
+    // Racing friends report many times a second; redraw only for what is on this page.
+    const sign = JSON.stringify([g.code, g.rules, g.race?.id, g.players.map((p) => [p.id, p.name, p.flag, p.inRace])]);
+    if (sign === this.drawn) return;
+    this.drawn = sign;
+    const leads = g.leads, running = !!g.race, start = el<'button'>('button.btn.main', { type: 'button', onclick: () => this.on.startGroup() }, 'Start race');
+    const copy = el<'button'>('button.btn', { type: 'button', onclick: () => {
+      const done = (t: string) => { copy.textContent = t; setTimeout(() => { copy.textContent = 'Copy link'; }, 1800); };
+      navigator.clipboard?.writeText(link).then(() => done('Copied'), () => { shown.select(); done('Copy the marked text'); });
+    } }, 'Copy link');
+    const shown = el<'input'>('input', { type: 'text', readonly: true, 'aria-label': 'Link to this group' }); shown.value = link;
+    this.groupCards.enable(leads); this.groupRules.enable(leads);
+    this.groupFlags.block(g.players.filter((p) => !p.me).map((p) => p.flag));
+    const typing = this.groupName.contains(document.activeElement);
+    this.friendsBody.replaceChildren(
+      el('div.row.tight', {}, shown, copy),
+      el('p', {}, 'Code ', el('b.code', {}, g.code), '. Friends open the link, or type the code under Play with friends.'),
+      el('ul.players', {}, ...g.players.map((p, i) => { const dot = el('i'); dot.style.background = css(FLAGS[p.flag].color); return el('li', {}, dot, p.name + (p.me ? ' (you)' : ''), el('span', {}, i === 0 ? 'leads' : running && p.inRace === g.race?.id ? 'racing' : '')); })),
+      el('div.row', {}, ...(leads ? [start] : [el('p.note', { role: 'status' }, running ? 'A race is on. You join the next one.' : `${g.leader?.name ?? 'The leader'} chooses the settings and starts the race.`)]), el('button.btn', { type: 'button', onclick: () => this.on.leaveGroup() }, 'Leave group')),
+      this.groupName, field('Your flag', this.groupFlags.root), field('Track', this.groupCards.root), ...this.groupRules.nodes);
+    if (typing) this.groupName.querySelector('input')!.focus();
+  }
+
+  fillResults(race: Race, racers: readonly Racer[], record: number | null) {
+    const rows = race.results().filter((r) => race.entries[r.index].dist > -1e4), me = rows.find((r) => r.player)!;
+    this.title.textContent = me.place === 1 ? 'You won' : `You finished ${['', '', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth'][me.place]}`;
     this.line.textContent = record !== null && me.best !== null && me.best <= record
-      ? `New best lap: ${formatTime(me.best)}` : record !== null ? `Your best lap ever is ${formatTime(record)}` : '';
+      ? `New best lap here: ${formatTime(me.best)}` : record !== null ? `Your best lap here is ${formatTime(record)}` : '';
     this.body.replaceChildren(...rows.map((r) => el(r.player ? 'tr.me' : 'tr', {},
-      el('td', {}, String(r.place)), el('td', {}, r.player ? 'You' : r.name.charAt(0) + r.name.slice(1).toLowerCase()),
+      el('td', {}, String(r.place)), el('td', {}, r.player ? 'You' : racers[r.index].name),
       el('td', {}, r.best ? formatTime(r.best) : '-'),
       el(r.projected ? 'td.n.proj' : 'td.n', {}, r.projected ? 'Still racing' : formatTime(r.time)))));
   }

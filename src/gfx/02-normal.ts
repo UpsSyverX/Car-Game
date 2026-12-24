@@ -1,5 +1,6 @@
 import type { Texture, WebGLRenderer } from 'three';
 import { bakeTexture } from './bake';
+import { GROUND_NORMAL } from './grounds';
 import type { SurfaceModule } from './materials';
 
 /**
@@ -83,6 +84,8 @@ export const normalModule: SurfaceModule = {
     normal: {
       ground: /* glsl */ `
         if (uTNormal > 0.5) {
+          ${GROUND_NORMAL}
+          #if BIOME == 0
           vec2 q = vWPos.xz;
           vec4 g = texture2D(uGroundMap, q * 0.21) * 2.0 - 1.0;
           #ifdef LITE
@@ -98,6 +101,7 @@ export const normalModule: SurfaceModule = {
           bent = normalize(sNor + vec3(s.x, 0.0, s.y) * smoothstep(0.03, 0.12, vWPos.y));
           float gap = plate * smoothstep(0.25, 0.75, length(g.xy)) * smoothstep(90.0, 25.0, viewDist);
           base *= 1.0 - 0.45 * gap; diffuseColor.rgb = base; cavity = 1.0 - gap * 0.6;
+          #endif
         }`,
       rock: /* glsl */ `
         if (uTNormal > 0.5) {

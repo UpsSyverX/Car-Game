@@ -1,4 +1,4 @@
-// Deterministic screenshots: node tools/shot.cjs <outDir> <scene[,scene]> [tech=all|none|id,id] [preset] [WxH]
+// Deterministic screenshots: node tools/shot.cjs <outDir> <[map@]scene[,scene]> [tech=all|none|id,id] [preset] [WxH]
 const { chromium } = require('playwright');
 const { spawn } = require('node:child_process');
 const [, , out = 'shots', scenes = 'start', tech = 'all', preset = 'high', size = '1280x720'] = process.argv;
@@ -27,7 +27,8 @@ const [w, h] = size.split('x').map(Number);
           if (window.chaseFn) g.chase.chase = window.chaseFn;
           Math.random = (() => { let a = 7; return () => ((a = (a * 16807) % 2147483647) - 1) / 2147483646; })();
           g.uTime.value = 100;
-          const [kind, a, ...rest] = name.split(':');
+          const at = name.split('@'), [kind, a, ...rest] = at.at(-1).split(':');
+          if (at.length > 1) { g.rules = { ...g.rules, map: at[0] }; g.loadMap(at[0]); g.crew(g.soloField()); }
           if (kind === 'menu') { g.toMenu(); }
           else { g.startRace(); g.screens.show(null); }
           if (kind === 'grid') run(0.4);
@@ -49,7 +50,7 @@ const [w, h] = size.split('x').map(Number);
           const gl = g.renderer.getContext(), px = new Uint8Array(4); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
           return { calls: g.renderer.info.render.calls, tris: g.renderer.info.render.triangles };
         }, [name, set, preset]);
-        const file = `${out}/${name.replace(/[:=/]/g, '_')}${tech.includes('/') ? '_' + set.replace(/,/g, '+') : ''}.png`;
+        const file = `${out}/${name.replace('@', '_').replace(/[:=/]/g, '_')}${tech.includes('/') ? '_' + set.replace(/,/g, '+') : ''}.png`;
         await p.evaluate(() => { window.game.present(1e-6); });
         await p.screenshot({ path: file, timeout: 120000 });
         console.log(file, JSON.stringify(info), ((Date.now() - t0) / 1000).toFixed(1) + 's');

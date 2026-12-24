@@ -121,6 +121,10 @@ export class Cliffs {
       for (let k = 0; k < count; k++) {
         const from = Math.round((k * t.n) / count), to = Math.round(((k + 1) * t.n) / count);
         const mid = Math.floor((from + to) / 2) % t.n, w = t.wall(mid, side) + 6;
+        // Open land: nothing to build where the whole stretch stays under the ground.
+        let high = -Infinity;
+        for (let i = from; i <= to; i++) high = Math.max(high, side > 0 ? t.hR[i % t.n] : t.hL[i % t.n]);
+        if (high < -3) continue;
         const lod = new LOD();
         lod.position.set(t.x[mid] - t.tz[mid] * side * w, 0, t.z[mid] + t.tx[mid] * side * w);
         for (const l of LEVELS) {
@@ -133,15 +137,17 @@ export class Cliffs {
         }
         g.add(lod);
       }
-    const arch = this.arch(material);
-    this.solids.push({ geometry: arch.geometry, x: 0, z: 0, low: true });
-    g.add(arch);
+    if (t.archS !== null) {
+      const arch = this.arch(material, t.archS);
+      this.solids.push({ geometry: arch.geometry, x: 0, z: 0, low: true });
+      g.add(arch);
+    }
     return g;
   }
 
   /** A natural rock arch across the canyon. */
-  private arch(material: Material): Mesh {
-    const t = this.track, i = t.index(t.archS), rad = 26, seg = 40, ringN = 16;
+  private arch(material: Material, at: number): Mesh {
+    const t = this.track, i = t.index(at), rad = 26, seg = 40, ringN = 16;
     const pos: number[] = [], idx: number[] = [], uv: number[] = [];
     const span = Math.max(t.wL[i], t.wR[i]) + SHOULDER + 3;
     const rx = -t.tz[i], rz = t.tx[i];
@@ -203,20 +209,20 @@ export function buildMesas(track: Track, material: Material): Mesh {
     g.setAttribute('aFace', new BufferAttribute(new Float32Array(uv), 2));
     parts.push(g);
   };
-  const tp = { i: 0, s: 0, lat: 0 };
+  const tp = { i: 0, s: 0, lat: 0 }, { cx, cz, hx, hz } = track.bounds;
   const free = (x: number, z: number, r: number) => {
     track.project(x, z, -1, tp);
     return Math.hypot(x - track.x[tp.i], z - track.z[tp.i]) > r * 2.1 + 62;
   };
   for (let k = 0; k < 90; k++) {
-    const x = 20 + R() * 560, z = -420 + R() * 620, r = 7 + R() * 22;
+    const x = cx + (R() - 0.5) * 2 * hx, z = cz + (R() - 0.5) * 2 * hz, r = 7 + R() * 22;
     if (free(x, z, r)) mesa(x, z, r, 24 + R() * 44);
   }
   // The horizon. Low where the sun sets, so the light reaches the canyon.
   for (let k = 0; k < 44; k++) {
     const a = (k / 44) * TAU + R() * 0.1, d = 560 + R() * 900, r = 40 + R() * 110;
-    const x = 290 + Math.sin(a) * d, z = -100 + Math.cos(a) * d;
-    const toSun = Math.atan2(x, z + 150), low = Math.abs(toSun + 0.17) < 0.2;
+    const x = cx + Math.sin(a) * d, z = cz + Math.cos(a) * d;
+    const toSun = Math.atan2(x - cx, z - cz), low = Math.abs(toSun + 0.17) < 0.2;
     if (free(x, z, r)) mesa(x, z, low ? r * 0.7 : r, (low ? 0.05 : 0.1) * d * (0.6 + R() * 0.5) + 14);
   }
   const m = new Mesh(mergeGeometries(parts)!, material);
