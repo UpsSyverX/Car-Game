@@ -4,6 +4,7 @@ import { GameAudio } from '../audio/audio';
 import { Input, type Action, type StickMode } from '../core/input';
 import { AutoQuality, PRESETS, type Preset, type QualityMode } from '../core/quality';
 import { ContactShadows } from '../fx/contact';
+import { Toys } from '../fx/toys';
 import { Effects } from '../fx/effects';
 import { Flames } from '../fx/flames';
 import { Snowfall } from '../fx/snowfall';
@@ -13,6 +14,7 @@ import { initTechniques, lightWorld } from '../gfx/techniques';
 import { TECHS, techState, U, type TechState } from '../gfx/tech';
 import { openNet, type Net } from '../net/channel';
 import { cleanCode, Group, newCode, openGroups, packCar } from '../net/group';
+import { ItemSlot } from '../ui/item';
 import { Hud } from '../ui/hud';
 import { el } from '../ui/dom';
 import { Lab } from '../ui/lab';
@@ -26,6 +28,7 @@ import { Driver } from './ai';
 import { Car, type NetState } from './car';
 import { ChaseCamera } from './chase';
 import { Collisions } from './collide';
+import { Items, type Item } from './items';
 import { Race } from './race';
 import { gridSlot, PLAYER_AUTO, RIVAL_SKILLS, rivalPower, RULES, safeRules, type Racer, type Rules } from './setup';
 import { FLAGS, freeFlags, PAINTS, pick } from './style';
@@ -48,6 +51,9 @@ export class Game {
   drivers: Driver[] = [];
   views: CarView[] = [];
   race!: Race;
+  items!: Items;
+  private toys!: Toys;
+  private readonly slot = new ItemSlot(() => this.act('item'));
   collisions!: Collisions;
   effects!: Effects;
   flames!: Flames;
@@ -123,7 +129,7 @@ export class Game {
     const setStick = (m: StickMode) => { this.input.touch.mode = m; this.app.classList.toggle('round', m === 'round'); this.screens.setStick(m); };
     setStick(store.get('stick') === 'slider' ? 'slider' : 'round');
     this.touch = touchControls(this.input, () => this.act('pause'), () => this.act('reset'));
-    ui.append(this.tags, this.hud.root, this.touch, this.wipeLine, this.demoName, ...this.screens.root, this.lab.root);
+    ui.append(this.tags, this.hud.root, this.touch, this.slot.root, this.wipeLine, this.demoName, ...this.screens.root, this.lab.root);
 
     this.input.onAction = (a) => this.act(a);
     const wake = () => this.audio.unlock();
@@ -156,7 +162,9 @@ export class Game {
   }
 
   get playing() { return (this.mode === 'race' || this.mode === 'countdown') && !this.paused; }
-  private get record() { return Number(store.get(`best.${this.rules.map}.${this.rules.top}`)) || null; }
+  private get record() { return Number(store.get(this.bestKey)) || null; }
+  /** Laps with and without items are kept apart. */
+  private get bestKey() { return `best.${this.rules.map}.${this.rules.top}${this.rules.items ? '.items' : ''}`; }
 
   // ---- building ----------------------------------------------------------
   loadMap(id: MapId) {
@@ -176,13 +184,14 @@ export class Game {
     this.chase = new ChaseCamera(this.world.terrain, this.world.solid);
     if (this.preset) { const p = this.preset; this.preset = undefined!; this.usePreset(p); this.resize(); }
   }
-  private dropCars() { for (const v of this.views) v.dispose(); this.flames?.dispose(); this.contact?.dispose(); this.views = []; }
+  private dropCars() { for (const v of this.views) v.dispose(); this.flames?.dispose(); this.contact?.dispose(); this.toys?.dispose(); this.views = []; }
 
   /** Put a field of cars on the map. Index 0 is the person at this machine. */
   crew(racers: Racer[]) {
     this.dropCars();
     const { world, rules } = this;
     this.racers = racers;
+    this.ids = racers.map((x) => x.id);
     this.cars = racers.map((r, i) => { const c = new Car(r.spec, i); c.top = rules.top / 3.6; c.hold = world.def.grip; return c; });
     this.drivers = racers.map((r, i) => new Driver(this.cars[i], r.kind === 'ai' ? RIVAL_SKILLS[r.skill ?? 0] : PLAYER_AUTO, world.track, world.rocks));
     this.views = racers.map((r, i) => new CarView(this.cars[i], world.metal, world.metalMany, r.paint, FLAGS[r.flag].color));
@@ -195,6 +204,21 @@ export class Game {
     world.scene.add(this.contact.mesh); world.planar.skip.push(this.contact.mesh);
     this.collisions = new Collisions(world.obstacles);
     this.race = new Race(world.track, rules.laps);
+    this.items = new Items(world.track, world.terrain, world.rocks);
+    this.items.reset(this.cars.length);
+    this.toys = new Toys(this.items, this.cars.length);
+    world.scene.add(this.toys.group); world.planar.skip.push(this.toys.group);
+    for (const d of this.drivers) d.lures = rules.items ? this.items.lures : [];
+    const mine = (c: Car) => c.index === 0 && this.mode !== 'menu', heard = (c: Car) => c.pos.distanceTo(this.eye) < 45;
+    this.items.onCube = (c, q) => { this.effects.glitter(q.x, q.y, q.z, c.vel.x * 0.5, c.vel.z * 0.5, 22, 7); if (mine(c)) this.audio.cube(); };
+    this.items.onUse = (c, item) => this.usedItem(c, item);
+    this.items.onHit = (c, h) => {
+      this.effects.glitter(h.x, h.y + 0.6, h.z, c.vel.x * 0.4, c.vel.z * 0.4, 16, 6);
+      if (heard(c)) { if (h.kind === 'duck') this.audio.quack(); else this.audio.boing(); }
+      if (mine(c) && c.spin > 0) { this.audio.spinOut(); this.chase.kick(0.5); this.hud.toast(h.kind === 'duck' ? 'Quack!' : 'Boing!'); }
+    };
+    this.items.onDrop = (d) => this.group?.drop(d);
+    this.collisions.onRam = (a, b) => { this.effects.glitter(b.pos.x, b.pos.y + 0.8, b.pos.z, b.vel.x * 0.5, b.vel.z * 0.5, 18, 7); if (mine(b)) { this.audio.spinOut(); this.chase.kick(0.6); } else if (mine(a)) this.audio.boing(); };
     this.race.onLap = (e) => {
       if (e.car.index || this.mode === 'demo') return;
       this.audio.lap();
@@ -207,6 +231,12 @@ export class Game {
       if (c.index === 0 && this.mode === 'race') { this.hud.toast(what === 'car' ? 'Near miss' : 'Close shave'); this.audio.chime(); }
     };
     this.tags.replaceChildren(...racers.map((r) => { const t = el('div', { hidden: true }, r.name); t.style.borderColor = '#' + new Color(FLAGS[r.flag].color).getHexString(); return t; }));
+  }
+  private usedItem(c: Car, item: Item) {
+    if (c.pos.distanceTo(this.eye) > 45) return;
+    if (item === 'duck') this.audio.quack(); else if (item === 'ball') this.audio.boing(); else if (item === 'turbo') this.audio.whoosh();
+    if (item !== 'duck') this.effects.glitter(c.pos.x, c.pos.y + 0.9, c.pos.z, c.vel.x, c.vel.z, 14, 5);
+    if (!c.index && item === 'star') this.hud.toast('Star power');
   }
   private soloField(): Racer[] {
     const n = this.rules.rivals, flags = freeFlags([this.look.flag], n);
@@ -236,6 +266,7 @@ export class Game {
     this.rules = r;
     store.set('rules', JSON.stringify(r));
     this.screens.setRules(r);
+    for (const d of this.drivers) d.lures = r.items ? this.items.lures : [];
     void this.busy(() => { if (this.world.def.id !== r.map || field) { this.loadMap(r.map); this.crew(this.soloField()); this.grid(); } });
   }
   setLook(l: Look) {
@@ -340,9 +371,10 @@ this.alone = !fresh && g.players.length < 2;
       } else if (aiHere) { if (c.net) { c.net = null; this.drivers[i].reset(); } }
       else { const k = Number(r.id.slice(2)); c.net = g.ai.cars[k] ?? c.net ?? this.hold(c); if (this.mode === 'race' || this.mode === 'finished') this.race.report(c, reach(c.net), g.ai.finish[k] ?? null, null); }
     });
+    if (this.mode === 'race' || this.mode === 'finished') for (const p of g.players) if (!p.me) for (const d of p.drops) this.items.add(p.id, d);
     if (this.mode === 'waiting' || (this.sendWait -= dt) > 0) return;
     this.sendWait = SEND;
-    const pack = (i: number) => { const c = this.cars[i], k = c.controls; return packCar({ x: c.pos.x, y: c.pos.y, z: c.pos.z, yaw: c.yaw, pitch: c.pitch, roll: c.roll, vx: c.vel.x, vy: c.vel.y, vz: c.vel.z, steer: c.steer, boost: c.boosting, drift: c.drifting, brake: c.braking, gas: k.throttle > 0.1, nitro: c.nitro, dist: this.race.entries[i].dist }); };
+    const pack = (i: number) => { const c = this.cars[i], k = c.controls; return packCar({ x: c.pos.x, y: c.pos.y, z: c.pos.z, yaw: c.yaw, pitch: c.pitch, roll: c.roll, vx: c.vel.x, vy: c.vel.y, vz: c.vel.z, steer: c.steer, boost: c.boosting, drift: c.drifting, brake: c.braking, star: c.star > 0, spin: c.spin > 0.3, gas: k.throttle > 0.1, nitro: c.nitro, dist: this.race.entries[i].dist }); };
     const bots = this.racers.map((r, i) => ({ r, i })).filter(({ r }) => r.kind === 'ai').sort((a, b) => (a.r.id < b.r.id ? -1 : 1));
     g.send(pack(0), aiHere && bots.length ? bots.map(({ i }) => pack(i)) : null, aiHere ? bots.map(({ i }) => this.race.entries[i].finish) : null);
   }
@@ -363,6 +395,7 @@ this.alone = !fresh && g.players.length < 2;
     });
     this.race.start(this.cars);
     this.collisions.reset();
+    this.items.reset(this.cars.length);
     this.effects.clear();
     this.hud.clear();
     this.chase.snap(this.cars[0]);
@@ -377,6 +410,7 @@ this.alone = !fresh && g.players.length < 2;
     this.input.driving = m === 'race' || m === 'countdown';
     this.hud.root.hidden = m === 'menu' || m === 'demo' || m === 'finished';
     this.touch.hidden = !this.input.touch.active || !(m === 'race' || m === 'countdown');
+    this.slot.root.hidden = !this.rules.items || !(m === 'race' || m === 'countdown');
     this.demoName.hidden = this.wipeLine.hidden = m !== 'demo';
     this.tags.hidden = !this.group || m === 'menu';
     if (m !== 'waiting') this.hud.wait('');
@@ -403,7 +437,7 @@ this.alone = !fresh && g.players.length < 2;
     this.setMode('finished');
     this.hud.root.hidden = false;
     this.oldRecord = this.record;
-    if (this.oldRecord === null || best < this.oldRecord) store.set(`best.${this.rules.map}.${this.rules.top}`, String(best));
+    if (this.oldRecord === null || best < this.oldRecord) store.set(this.bestKey, String(best));
     this.group?.finished(e.finish!, best);
     this.drivers[0].reset(this.cars[0].track.lat - this.world.track.line[this.cars[0].track.i]);
   }
@@ -415,6 +449,7 @@ this.alone = !fresh && g.players.length < 2;
     this.paused = p;
     this.input.driving = !p;
     this.touch.hidden = p || !this.input.touch.active;
+    this.slot.root.hidden = p || !this.rules.items;
     this.screens.show(p ? 'pause' : null);
   }
   private get frozen() { return this.paused && !this.group; }
@@ -427,6 +462,7 @@ this.alone = !fresh && g.players.length < 2;
       else if (this.mode === 'menu') { if (this.screens.current !== 'menu') this.screens.show('menu'); }
       else this.setPaused(!this.paused);
     } else if (a === 'reset') { if (this.mode === 'race' && !this.paused && this.resetWait <= 0) this.resetCar(this.cars[0]); }
+    else if (a === 'item') { if (this.mode === 'race' && !this.paused) this.items.use(this.cars[0], this.racers[0].id, this.race.time); }
     else if (a === 'lab') { if (this.mode !== 'demo') this.lab.toggle(); }
     else if (a === 'demo') { if (this.mode === 'demo') this.toMenu(); else if (!this.group) this.startDemo(); }
     else if (a === 'mute') this.screens.setMuted(this.audio.toggleMute());
@@ -536,11 +572,13 @@ this.alone = !fresh && g.players.length < 2;
       c.step(dt, track, terrain, solid);
     });
     this.collisions.step(cars, dt);
+    if (this.rules.items && (this.mode === 'race' || this.mode === 'finished')) this.items.step(dt, cars, this.ids, t, (c) => race.position(c), (i) => this.racers[i].kind === 'ai');
     if (moving) for (const c of cars) if (!c.net && Math.abs(c.track.lat) > ROAM) { this.resetCar(c); if (!c.index) this.hud.toast('Back on the road'); }
     if (moving) race.step(dt);
     this.handleEvents(dt);
   }
   private revving = 0;
+  private ids: string[] = [];
 
   private handleEvents(dt: number) {
     for (const c of this.cars) {
@@ -608,6 +646,8 @@ this.alone = !fresh && g.players.length < 2;
     this.effects.particles.flush();
     if (dt) this.flames.update(dt);
     if (this.contact.mesh.visible) this.contact.update();
+    this.toys.update(cars, time, dt, this.rules.items && this.mode !== 'demo');
+    if (!this.slot.root.hidden) { const s = this.items.slots[0]; if (this.slot.update(s.item, s.roll > 0, dt)) this.audio.wheel(); }
     uWakes.value.forEach((w, i) => { const c = cars[i]; if (c) w.set(c.pos.x, c.pos.z, c.wet * Math.min(1, c.speed / 18), 0); else w.set(0, 0, 0, 0); });
     for (const v of this.views) v.group.updateMatrixWorld(true);
     this.world.updateLods(cam);

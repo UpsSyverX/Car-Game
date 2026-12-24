@@ -1,14 +1,15 @@
-// Runs races without rendering, to tune pace and catch driving bugs.  node tools/sim.mjs [map ...]
+// Runs races without rendering, to tune pace and catch driving bugs.  node tools/sim.mjs [map ...] [noitems]
 import { World } from '../src/world/world';
 import { MAPS } from '../src/world/maps';
 import { Car } from '../src/game/car';
 import { Collisions } from '../src/game/collide';
 import { Driver } from '../src/game/ai';
+import { Items, ITEMS } from '../src/game/items';
 import { Race, formatTime } from '../src/game/race';
 import { PLAYER, RIVALS } from '../src/vehicles/cars';
 import { gridSlot, RIVAL_SKILLS, PLAYER_AUTO, rivalPower } from '../src/game/setup';
 
-const want = process.argv.slice(2);
+const plain = process.argv.includes('noitems'), want = process.argv.slice(2).filter((x) => x !== 'noitems');
 for (const def of MAPS) {
   if (want.length && !want.includes(def.id)) continue;
   const t0 = performance.now(), world = new World(def), { track, terrain, solid, rocks } = world, built = performance.now() - t0;
@@ -25,6 +26,12 @@ for (const def of MAPS) {
   const col = new Collisions(world.obstacles), race = new Race(track);
   cars.forEach((c, i) => { c.hold = def.grip; const g = gridSlot(i ? i - 1 : 5); c.place(track, terrain, g.s, g.lat); drivers[i].reset(g.lat - track.line[c.track.i]); });
   race.start(cars);
+  const items = new Items(track, terrain, rocks), ids = cars.map((_, i) => String(i)), used = cars.map(() => ({ turbo: 0, duck: 0, ball: 0, star: 0 })), hit = cars.map(() => 0), ram = cars.map(() => 0);
+  if (!plain) {
+    items.reset(cars.length); for (const d of drivers) d.lures = items.lures;
+    items.onUse = (c, k) => { used[c.index][k]++; }; items.onHit = (c) => { if (c.spin > 1) hit[c.index]++; }; col.onRam = (_, o) => { ram[o.index]++; };
+    console.log(`  cubes at ${[...new Set(items.cubes.map((c) => c.s.toFixed(0)))].join(', ')} m`);
+  }
   const stats = cars.map(() => ({ bump: 0, reset: 0, near: 0, top: 0, air: 0, ice: 0, offroad: 0 }));
   col.onNearMiss = (c) => stats[c.index].near++;
   const dt = 1 / 120;
@@ -39,7 +46,7 @@ for (const def of MAPS) {
       st.top = Math.max(st.top, c.speed); if (c.grounded < 1) st.air += dt; if (c.ice > 0.5) st.ice += dt; if (Math.abs(c.track.lat) > track.wall(c.track.i, c.track.lat)) st.offroad += dt;
       if (!isFinite(c.pos.x + c.pos.y + c.yaw)) throw new Error('NaN ' + i + ' at ' + race.time);
     });
-    col.step(cars, dt); race.step(dt);
+    col.step(cars, dt); if (!plain) items.step(dt, cars, ids, race.time, (c) => race.position(c), () => true); race.step(dt);
   }
-  for (const r of race.results()) { const s = stats[r.index]; console.log(` ${r.place} ${cars[r.index].spec.name.padEnd(12)} ${formatTime(r.time)}${r.projected ? '*' : ' '} best ${r.best ? formatTime(r.best) : '-'}  bumps ${s.bump} resets ${s.reset} near ${s.near} top ${(s.top * 3.6).toFixed(0)} km/h air ${s.air.toFixed(1)} s ice ${s.ice.toFixed(1)} s off road ${s.offroad.toFixed(1)} s`); }
+  for (const r of race.results()) { const s = stats[r.index]; console.log(` ${r.place} ${cars[r.index].spec.name.padEnd(12)} ${formatTime(r.time)}${r.projected ? '*' : ' '} best ${r.best ? formatTime(r.best) : '-'}  bumps ${s.bump} resets ${s.reset} near ${s.near} top ${(s.top * 3.6).toFixed(0)} km/h air ${s.air.toFixed(1)} s ice ${s.ice.toFixed(1)} s off road ${s.offroad.toFixed(1)} s${plain ? '' : `  used ${ITEMS.map((k) => used[r.index][k] + ' ' + k).join(', ')}, spun ${hit[r.index]} by things, ${ram[r.index]} by stars`}`); }
 }

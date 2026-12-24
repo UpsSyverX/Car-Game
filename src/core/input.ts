@@ -3,8 +3,8 @@ import type { Controls } from '../game/car';
 
 /** Touch steering: a round stick that also drives and brakes, or a sideways slider with automatic gas. */
 export type StickMode = 'round' | 'slider';
-export type Action = 'pause' | 'reset' | 'lab' | 'demo' | 'mute';
-const ACTIONS: Record<string, Action> = { Escape: 'pause', KeyP: 'pause', KeyR: 'reset', KeyG: 'lab', KeyV: 'demo', KeyM: 'mute' };
+export type Action = 'pause' | 'reset' | 'lab' | 'demo' | 'mute' | 'item';
+const ACTIONS: Record<string, Action> = { Escape: 'pause', KeyP: 'pause', KeyR: 'reset', KeyG: 'lab', KeyV: 'demo', KeyM: 'mute', KeyE: 'item', Enter: 'item' };
 const DRIVE = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'ShiftLeft', 'ShiftRight']);
 
 /** Keyboard, gamepad and touch folded into one set of controls. */
@@ -69,6 +69,7 @@ export class Input {
     if (hit(9)) this.onAction('pause');
     if (hit(3)) this.onAction('reset');
     if (hit(8)) this.onAction('lab');
+    if (hit(4)) this.onAction('item');
     if (hit(0) && !this.driving) (document.activeElement as HTMLElement | null)?.click?.();
     this.padWas = now;
   }

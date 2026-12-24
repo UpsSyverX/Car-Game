@@ -56,7 +56,7 @@ function mapCards(pick: (id: MapId) => void) {
   return { root: el('div.maps', { role: 'group', 'aria-label': 'Track' }, ...btns), set: (id: MapId) => btns.forEach((b, i) => b.setAttribute('aria-pressed', String(MAPS[i].id === id))), enable: (on: boolean) => btns.forEach((b) => { b.disabled = !on; }) };
 }
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
-export const describe = (r: Rules) => `${plural(r.laps, 'lap', 'laps')}, ${r.top} km/h, ${r.rivals ? plural(r.rivals, 'rival', 'rivals') : 'no rivals'}`;
+export const describe = (r: Rules) => `${plural(r.laps, 'lap', 'laps')}, ${r.top} km/h, ${r.rivals ? plural(r.rivals, 'rival', 'rivals') : 'no rivals'}${r.items ? '' : ', no items'}`;
 
 /** Laps, top speed and computer cars. */
 function rulesForm(change: (r: Rules) => void) {
@@ -64,10 +64,11 @@ function rulesForm(change: (r: Rules) => void) {
   const laps = picker('Laps', LAP_CHOICES.map((n) => [n, String(n)] as const), (n) => change({ ...now, laps: n }));
   const top = picker('Top speed', TOP_CHOICES.map((n) => [n, String(n)] as const), (n) => change({ ...now, top: n }));
   const rivals = picker('Computer rivals', RIVAL_CHOICES.map((n) => [n, n ? String(n) : 'None'] as const), (n) => change({ ...now, rivals: n }));
+  const items = picker('Item cubes', [[1, 'On'], [0, 'Off']] as const, (n) => change({ ...now, items: n === 1 }));
   return {
-    nodes: [field('Laps', laps.root), field('Top speed, km/h', top.root), field('Computer rivals', rivals.root)],
-    set: (r: Rules) => { now = r; laps.set(r.laps); top.set(r.top); rivals.set(r.rivals); },
-    enable: (on: boolean) => [laps, top, rivals].forEach((p) => p.enable(on)),
+    nodes: [field('Laps', laps.root), field('Top speed, km/h', top.root), field('Computer rivals', rivals.root), field('Item cubes', items.root)],
+    set: (r: Rules) => { now = r; laps.set(r.laps); top.set(r.top); rivals.set(r.rivals); items.set(r.items ? 1 : 0); },
+    enable: (on: boolean) => [laps, top, rivals, items].forEach((p) => p.enable(on)),
   };
 }
 
@@ -113,7 +114,7 @@ export class Screens {
     this.soloRules = rulesForm(on.rules);
     const rules = panel('Race settings', ...this.soloRules.nodes);
     const settings = panel('Settings', quality(), stick(), el('div.row', {}, mute(), btn('Graphics Lab', on.lab), btn('Demo mode', on.demo)),
-      el('div.keys', {}, ...key('W A S D or arrows', 'Drive'), ...key('Space', 'Drift, fills nitro'), ...key('Shift', 'Nitro'), ...key('R', 'Back on the road'), ...key('Esc', 'Pause'), ...key('G', 'Graphics Lab')));
+      el('div.keys', {}, ...key('W A S D or arrows', 'Drive'), ...key('Space', 'Drift, fills nitro'), ...key('Shift', 'Nitro'), ...key('E', 'Use item'), ...key('R', 'Back on the road'), ...key('Esc', 'Pause'), ...key('G', 'Graphics Lab')));
     this.groupCards = mapCards((id) => on.rules({ ...this.rules, map: id }));
     this.groupRules = rulesForm(on.rules);
     this.groupFlags = flags();

@@ -29,9 +29,10 @@ After changing the code, `npm run site` refreshes `docs/`.
 |---|---|---|---|
 | Accelerate | W / Up | Right trigger | Push the stick up |
 | Brake, reverse | S / Down | Left trigger | Pull the stick down |
-| Steer | A D / Left Right | Left stick or D-pad | Stick left or right; it appears under your thumb |
+| Steer | A D / Left Right | Left stick or D-pad | Stick left or right |
 | Drift | Space | A or right bumper | Drift |
 | Nitro | Shift | B or X | Nitro |
+| Use the item | E or Enter | Left bumper | The coloured box |
 | Put the car back on the track | R | Y | R |
 | Pause | Esc or P | Start | II |
 | Graphics Lab | G | Back | Button in the menu |
@@ -45,6 +46,19 @@ For touch there is a second kind of steering, chosen in the menu or on the pause
 You can leave the road. Loose ground beside it is about half as fast, and where there are no cliffs the desert is open. Cutting off a whole section of the lap does not count: press R to go back. 135 m from the road the car is put back by itself.
 
 On a phone held upright the game lies on its side, so turn the phone. Where the browser allows it, Start race also goes fullscreen.
+
+## Item cubes
+
+Three to five rows of rainbow cubes stand on every lap. Drive through one and a wheel picks an item:
+
+| | |
+|---|---|
+| Rocket | A short push |
+| Rubber duck | Stays on the road behind you. Whoever hits it spins |
+| Beach ball | Rolls ahead along the road and spins the first car it meets |
+| Star | Six seconds faster and untouchable; touching others spins them |
+
+The leader mostly gets ducks, the back of the field rockets and now and then a star. After a spin a car is safe for two seconds. **Item cubes: Off** in the race settings gives a plain race; best laps are kept separately. In a group everyone sees the same items.
 
 ## Tracks
 
@@ -115,7 +129,7 @@ Each technique is its own file in `src/gfx/`:
 
 High renders up to 1.5x on high-density screens. Low draws the scene and effects into one target, uses shorter shaders and lighter models, and adds fog in the surface shaders.
 
-Phones have their own versions of all levels, built on that short path. What slows a phone down is less the number of pixels than the number of vertices, because its graphics chip stores all of them for every frame. So meshes share their corners, carry little per vertex, and stand in small groups that can be skipped. The time saved goes into resolution:
+Phones have their own versions of all levels, built on that short path. What slows a phone down is less the number of pixels than the number of vertices, because its graphics chip stores all of them for every frame. So meshes share their corners, carry little per vertex, and plants, stones and fences are picked out one by one: only those in view are sent, all of a kind in one or two draw calls. Distant ground is drawn in larger squares, and shadows use simpler models. The time saved goes into resolution:
 
 | Phone | Low | Medium | High |
 |---|---|---|---|
@@ -154,4 +168,6 @@ These need [Playwright](https://playwright.dev), which is not a dependency of th
 | `node tools/multi.cjs <dir> <relay, p2p or p2p-blocked>` | A group race between three browsers over the relay, directly, or with two of them cut off from each other |
 | `node tools/fps.cjs` | Frame rate of each preset |
 | `PORT=5173 node tools/phone.cjs <dir> <preset> <map:lap fraction>` | What a phone shows, at full pixel density |
+| `PORT=5173 node tools/items.cjs [map]` | Item cubes with real driving, keys and taps |
+| `PORT=5173 node tools/bench.cjs <map> [presets] [profile]` | Code time, draw calls and vertices of a frame on a phone-sized page |
 | `PORT=5173 node tools/cost.cjs <preset>` | Drawing cost on a phone-sized screen, to compare two versions of the code |

@@ -165,6 +165,7 @@ export class GameAudio {
     set(this.wind, sp * sp * 0.3 * on, 0.2);
     set(this.windTone, 280 + sp * 900, 0.2);
     set(this.drops, this.rain ? 0.075 : 0, 0.5);
+    if (me.star > 0 && active) this.jingle(dt); else this.beat = 0;
     if (this.rain && (this.croak -= dt) < 0) {
       this.croak = 2 + Math.random() * 6;
       const f = 130 + Math.random() * 120, n = 2 + Math.floor(Math.random() * 3);
@@ -198,6 +199,20 @@ export class GameAudio {
   hit(v: number) { this.burst(0.22 + v * 0.25, 900, 'lowpass', 0.35 + v * 0.8); this.tone(95, 0.2, 0.4 * v + 0.08, 'triangle', 38); }
   land(v: number) { this.burst(0.25, 260, 'lowpass', 0.4 + v * 0.7); }
   splash(v: number) { this.burst(0.6, 2600, 'bandpass', 0.35 + v * 0.35); }
+  // Toy sounds for the item cubes.
+  cube() { [784, 988, 1175, 1568].forEach((f, i) => setTimeout(() => this.tone(f, 0.11, 0.07, 'square'), i * 45)); }
+  wheel() { this.tone(1050 + Math.random() * 500, 0.035, 0.035, 'square'); }
+  quack() { this.tone(520, 0.13, 0.16, 'sawtooth', 300); setTimeout(() => this.tone(560, 0.17, 0.16, 'sawtooth', 280), 150); }
+  boing() { this.tone(180, 0.32, 0.22, 'triangle', 620); }
+  whoosh() { this.burst(0.5, 1800, 'bandpass', 0.5); this.tone(300, 0.4, 0.08, 'square', 1200); }
+  spinOut() { this.tone(1400, 0.75, 0.10, 'triangle', 220); }
+  private note = 0; private beat = 0;
+  private jingle(dt: number) {
+    if ((this.beat -= dt) > 0) return;
+    this.beat = 0.105;
+    const n = [0, 7, 12, 16, 12, 7, 14, 19, 2, 9, 14, 17, 14, 9, 16, 21][this.note++ % 16];
+    this.tone(523 * 2 ** (n / 12), 0.1, 0.055, 'square'); if (this.note % 4 === 1) this.tone(131 * 2 ** ((this.note % 16 > 8 ? 2 : 0) / 12), 0.16, 0.16, 'triangle');
+  }
   chime() { this.tone(1320, 0.14, 0.07, 'sine', 1760); }
   lap() { this.tone(660, 0.16, 0.12, 'triangle'); setTimeout(() => this.tone(990, 0.3, 0.12, 'triangle'), 110); }
 }

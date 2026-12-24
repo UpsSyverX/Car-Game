@@ -6,13 +6,13 @@ import type { Skill } from './ai';
 export const gridSlot = (slot: number): { s: number; lat: number } => ({ s: -9 - slot * 7.5, lat: slot % 2 ? 3.4 : -3.4 });
 export const MAX_CARS = 8;
 
-export interface Rules { map: MapId; laps: number; /** km/h without nitro */ top: number; rivals: number }
-export const RULES: Rules = { map: 'canyon', laps: 3, top: 190, rivals: 5 };
+export interface Rules { map: MapId; laps: number; /** km/h without nitro */ top: number; rivals: number; /** Cubes with items on the road. */ items: boolean }
+export const RULES: Rules = { map: 'canyon', laps: 3, top: 190, rivals: 5, items: true };
 export const LAP_CHOICES = [1, 2, 3, 5, 8, 12], TOP_CHOICES = [120, 160, 190, 240, 300], RIVAL_CHOICES = [0, 2, 3, 5];
 /** Rules can come from storage or another player: take only what is on offer. */
 export function safeRules(r: unknown): Rules {
   const o = (r && typeof r === 'object' ? r : {}) as Partial<Record<keyof Rules, unknown>>, from = (v: unknown, list: number[], d: number) => (list.includes(v as number) ? (v as number) : d);
-  return { map: MAPS.some((m) => m.id === o.map) ? (o.map as MapId) : RULES.map, laps: from(o.laps, LAP_CHOICES, RULES.laps), top: from(o.top, TOP_CHOICES, RULES.top), rivals: from(o.rivals, RIVAL_CHOICES, RULES.rivals) };
+  return { map: MAPS.some((m) => m.id === o.map) ? (o.map as MapId) : RULES.map, laps: from(o.laps, LAP_CHOICES, RULES.laps), top: from(o.top, TOP_CHOICES, RULES.top), rivals: from(o.rivals, RIVAL_CHOICES, RULES.rivals), items: o.items !== false };
 }
 
 /** One car in a race, as this machine sees it. Index 0 is always the person at this machine. */

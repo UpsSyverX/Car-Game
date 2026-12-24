@@ -64,6 +64,9 @@ const ok = (name, v, extra = '') => { if (!v) bad++; console.log(v ? 'ok  ' : 'F
     const [a, c, bb] = await Promise.all([where(A), where(C), where(B)]), ids = await Promise.all([A, B, C].map((p) => p.evaluate(() => game.group.me.id)));
     const off = (x, y, id) => Math.hypot(x[id][0] - y[id][0], x[id][1] - y[id][1]);
     const errs = [off(a, bb, ids[0]), off(a, c, ids[2]), off(bb, c, ids[1]), off(a, bb, 'ai0'), off(a, c, 'ai1')]; ok('cars are where the others see them', Math.max(...errs) < 5, errs.map((e) => e.toFixed(1) + ' m').join(', ') + ' at ' + (a[ids[0]][2] * 3.6).toFixed(0) + ' km/h');
+    // Something dropped by one must lie on everyone's road.
+    const spot = await A.evaluate(() => { game.items.slots[0] = { item: 'duck', roll: 0, wait: 99 }; game.cars[0].spin = 0; game.act('item'); const h = game.items.hazards.find((x) => x.key.startsWith('me:') && x.who === game.group.me.id); return h && [h.x, h.z]; });
+    const seen = await Promise.all([B, C].map((p) => p.waitForFunction((id) => game.group.players.some((q) => q.id === id && q.drops.length) && game.items.known.has(id + ':' + game.group.players.find((q) => q.id === id).drops[0].n), ids[0], { timeout: 6000 }).then(() => true, () => false))); ok('a duck lies on every road', !!spot && seen.every(Boolean), seen.join());
     const pos = await Promise.all([A, B, C].map((p) => p.evaluate(() => game.race.position(game.cars[0])))); const gaps = await A.evaluate(() => { const d = game.race.entries.map((e) => e.dist).sort((x, y) => x - y); return Math.min(...d.slice(1).map((v, i) => v - d[i])); }); ok('places differ', new Set(pos).size === 3 || gaps < 3, pos.join() + `, closest pair ${gaps.toFixed(1)} m`);
     await shot(A, 'race'); await shot(B, 'race_phone');
     await A.keyboard.press('Escape'); await new Promise((r) => setTimeout(r, 300)); ok('pause does not stop the others', await A.isVisible('text=Race goes on') && !(await A.isVisible('text=Restart race')));

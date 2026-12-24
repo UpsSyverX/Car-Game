@@ -1,10 +1,11 @@
 import { pick, FLAGS, PAINTS } from '../game/style';
 import { MAX_CARS, safeRules, type Rules } from '../game/setup';
 import type { NetState } from '../game/car';
+import type { Drop } from '../game/items';
 import type { Channel, Member, Net } from './channel';
 
 /** What everybody knows about one player. Read defensively: it comes from another machine. */
-export interface Player { id: string; me: boolean; name: string; paint: number; flag: number; since: number; loaded: string; car: NetState | null; finish: { race: string; time: number; best: number | null } | null; inRace: string }
+export interface Player { id: string; me: boolean; name: string; paint: number; flag: number; since: number; loaded: string; car: NetState | null; finish: { race: string; time: number; best: number | null } | null; inRace: string; /** What this player left on the road lately. */ drops: Drop[] }
 export interface RaceCall { id: string; go: boolean; rules: Rules; grid: string[] }
 
 const num = (v: unknown, lo: number, hi: number, d = 0) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d);
@@ -14,13 +15,19 @@ const round = (v: number, d: number) => Math.round(v * 10 ** d) / 10 ** d;
 /** A car in 17 numbers. */
 export function packCar(s: Omit<NetState, 'at'>): number[] {
   return [round(s.x, 2), round(s.y, 2), round(s.z, 2), round(s.yaw, 3), round(s.pitch, 3), round(s.roll, 3), round(s.vx, 1), round(s.vy, 1), round(s.vz, 1), round(s.steer, 2),
-    (s.boost ? 1 : 0) | (s.drift ? 2 : 0) | (s.brake ? 4 : 0) | (s.gas ? 8 : 0), round(s.nitro, 2), round(s.dist, 1)];
+    (s.boost ? 1 : 0) | (s.drift ? 2 : 0) | (s.brake ? 4 : 0) | (s.gas ? 8 : 0) | (s.star ? 16 : 0) | (s.spin ? 32 : 0), round(s.nitro, 2), round(s.dist, 1)];
 }
 export function unpackCar(v: unknown, at: number): NetState | null {
   if (!Array.isArray(v) || v.length < 13) return null;
-  const f = num(v[10], 0, 15);
+  const f = num(v[10], 0, 63);
   return { x: num(v[0], -5e3, 5e3), y: num(v[1], -50, 500), z: num(v[2], -5e3, 5e3), yaw: num(v[3], -7, 7), pitch: num(v[4], -1, 1), roll: num(v[5], -1, 1), vx: num(v[6], -150, 150), vy: num(v[7], -80, 80), vz: num(v[8], -150, 150),
-    steer: num(v[9], -1, 1), boost: !!(f & 1), drift: !!(f & 2), brake: !!(f & 4), gas: !!(f & 8), nitro: num(v[11], 0, 1), dist: num(v[12], -500, 1e6), at };
+    steer: num(v[9], -1, 1), boost: !!(f & 1), drift: !!(f & 2), brake: !!(f & 4), gas: !!(f & 8), star: !!(f & 16), spin: !!(f & 32), nitro: num(v[11], 0, 1), dist: num(v[12], -500, 1e6), at };
+}
+
+const packDrop = (d: Drop) => [d.n, d.who, d.kind === 'ball' ? 1 : 0, round(d.s, 1), round(d.lat, 2), round(d.v, 1), round(d.t, 2)];
+function unpackDrops(v: unknown, race: string | undefined): Drop[] {
+  if (!Array.isArray(v) || !race || v[0] !== race) return [];
+  return v.slice(1, 9).filter((x): x is unknown[] => Array.isArray(x)).map((x) => ({ n: num(x[0], 0, 1e6), who: text(x[1], 40), kind: x[2] === 1 ? 'ball' as const : 'duck' as const, s: num(x[3], 0, 1e5), lat: num(x[4], -60, 60), v: num(x[5], 0, 200), t: num(x[6], 0, 1e5) }));
 }
 
 /** Codes people can read to each other. */
@@ -88,7 +95,7 @@ export class Group {
       const fin = Array.isArray(d.fin) ? d.fin : null;
       list.push({
         id: m.id, me: m.me, name: text(d.n, 16) || 'Driver', paint: pick(d.c, PAINTS), flag: pick(d.f, FLAGS), since: m.me ? this.since : num(d.t, 0, 1e14),
-        loaded: text(d.rd, 16), inRace: text(d.in, 16), car: state,
+        loaded: text(d.rd, 16), inRace: text(d.in, 16), car: state, drops: unpackDrops(d.it, this.race?.id),
         finish: fin && { race: text(fin[0], 16), time: num(fin[1], 0, 1e5), best: typeof fin[2] === 'number' ? num(fin[2], 0, 1e5) : null },
       });
     }
@@ -126,7 +133,10 @@ export class Group {
   }
   go() { if (this.leads && this.race && !this.race.go) { this.race = { ...this.race, go: true }; this.publish(); this.onChange(); } }
   endRace() { if (this.leads && this.race) { this.race = null; this.publish(); this.onChange(); } }
-  loaded(id: string) { this.ch.set({ rd: id, in: id, fin: null, s: null }); }
+  loaded(id: string) { this.ch.set({ rd: id, in: id, fin: null, s: null, it: null }); this.dropped = []; }
+  private dropped: Drop[] = [];
+  /** Tell the others about something left on the road. The last few are repeated, so nobody misses one. */
+  drop(d: Drop) { if (!this.race) return; this.dropped = [...this.dropped, d].slice(-8); this.ch.set({ it: [this.race.id, ...this.dropped.map(packDrop)] }); }
   leaveRace() { this.ch.set({ in: null, s: null, ai: null, af: null }); }
   /** Everyone on the grid has built the map. */
   get ready() { const r = this.race; return !!r && this.players.filter((p) => r.grid.includes(p.id)).every((p) => p.loaded === r.id); }

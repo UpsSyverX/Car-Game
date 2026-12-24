@@ -2,7 +2,7 @@ import { DynamicDrawUsage, InstancedBufferAttribute, InstancedBufferGeometry, Me
 import { COMMON_GLSL, commonUniforms, U } from '../gfx/tech';
 
 export const PARTICLE_HOOK: { vertPars: string; vert: string; pars: string; body: string; uniforms: Record<string, IUniform> } = { vertPars: '', vert: '', pars: '', body: '', uniforms: {} };
-export const enum Puff { Dust = 0, Smoke = 1, Fire = 2, Spray = 3, Spark = 4, Mud = 5 }
+export const enum Puff { Dust = 0, Smoke = 1, Fire = 2, Spray = 3, Spark = 4, Mud = 5, Glitter = 6 }
 
 /**
  * Fixed pool of GPU-simulated billboards. Spawning writes one slot of a ring buffer; the vertex shader
@@ -79,22 +79,23 @@ export class Particles {
           if (uDirect < 0.5 && scene < vZ - 0.02) discard;
           // Without a depth texture the height above where the puff was born stands in for the distance to the ground.
           float soft = (uDirect > 0.5 ? (vType > 2.5 ? 1.0 : smoothstep(0.0, 0.6, vRise)) : clamp((scene - vZ) / 0.7, 0.0, 1.0)) * smoothstep(3.0, 9.0, vZ);
-          bool smoke = vType > 0.5 && vType < 1.5, fire = vType > 1.5 && vType < 2.5, spray = vType > 2.5 && vType < 3.5, spark = vType > 3.5 && vType < 4.5, mud = vType > 4.5;
+          bool smoke = vType > 0.5 && vType < 1.5, fire = vType > 1.5 && vType < 2.5, spray = vType > 2.5 && vType < 3.5, spark = vType > 3.5 && vType < 4.5, mud = vType > 4.5 && vType < 5.5, glitter = vType > 5.5;
           vec3 col = vec3(0.86, 0.56, 0.34);
           if (smoke) col = vec3(0.24, 0.20, 0.19);
           if (spray) col = vec3(0.75, 0.88, 0.9);
           // Flat look: solid discs that shrink away.
           float alpha = step(d, 1.0 - vAge * vAge) * 0.42 * (1.0 - vAge);
           if (mud) { col = uDust[0] * 1.3; alpha = step(d, 0.9); }
+          if (glitter) { col = 0.5 + 0.5 * cos(6.2832 * (vSeed + vec3(0.0, 0.33, 0.67))); col *= col * 1.5; vec2 g = abs(vUv); alpha = step(pow(g.x, 0.6) + pow(g.y, 0.6), 0.9) * step(vAge, 0.92); }
           if (spray) alpha *= 1.6;
           if (fire || spark) { col = mix(vec3(1.0, 0.8, 0.2), vec3(0.95, 0.25, 0.05), step(0.35, vAge)); alpha = step(d, 1.0 - vAge); }
           // With bloom, sparks and fire are light: they add up softly instead of covering what is behind.
           if (uTBloom > 0.5 && fire) { col = mix(vec3(1.0, 0.30, 0.05), vec3(1.0, 0.10, 0.01), vAge) * 1.3; alpha = pow(1.0 - d, 1.5) * (1.0 - vAge); }
           if (uTBloom > 0.5 && spark) col = vec3(9.0, 3.2, 0.6);
-          bool lit = !fire && !spark;
+          bool lit = !fire && !spark && !glitter;
           ${PARTICLE_HOOK.body}
           alpha *= lit ? soft : 1.0;
-          gl_FragColor = vec4(col * alpha, lit ? alpha : (uTBloom > 0.5 ? 0.0 : alpha));
+          gl_FragColor = vec4(col * alpha, lit || glitter ? alpha : (uTBloom > 0.5 ? 0.0 : alpha));
         }`,
     });
     this.mesh = new Mesh(this.geo, mat);

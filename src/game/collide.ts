@@ -17,6 +17,8 @@ export class Collisions {
   private static key(x: number, z: number) { return Math.floor(x / 12) * 4096 + Math.floor(z / 12); }
   /** Near misses this step: called with the car and how close it was. */
   onNearMiss: (car: Car, what: 'car' | 'rock') => void = () => {};
+  /** A car with a star touched another one. */
+  onRam: (star: Car, other: Car) => void = () => {};
   private readonly cooldown = new Map<string, number>();
   private time = 0;
 
@@ -55,7 +57,7 @@ export class Collisions {
       const ex = B[q] - A[p], ez = B[q + 1] - A[p + 1], d = Math.hypot(ex, ez) || 1e-3, gap = d - ra - rb;
       best = Math.min(best, gap);
       if (gap >= 0) continue;
-      const nx = ex / d, nz = ez / d, ma = a.net ? 1e5 : a.spec.mass, mb = b.net ? 1e5 : b.spec.mass, inv = 1 / (ma + mb);
+      const nx = ex / d, nz = ez / d, ma = a.net ? 1e5 : a.spec.mass * (a.star > 0 ? 6 : 1), mb = b.net ? 1e5 : b.spec.mass * (b.star > 0 ? 6 : 1), inv = 1 / (ma + mb);
       a.pos.x += nx * gap * mb * inv; a.pos.z += nz * gap * mb * inv;
       b.pos.x -= nx * gap * ma * inv; b.pos.z -= nz * gap * ma * inv;
       const rv = (b.vel.x - a.vel.x) * nx + (b.vel.z - a.vel.z) * nz;
@@ -72,6 +74,7 @@ export class Collisions {
         if (hit > 0.06) { a.events.bump = Math.max(a.events.bump, hit); b.events.bump = Math.max(b.events.bump, hit); }
       }
     }
+    if (best < 0.25 && a.star > 0 !== b.star > 0) { const [s, o] = a.star > 0 ? [a, b] : [b, a]; if (o.spin <= 0 && o.safe <= 0) { if (o.net || o.hit()) this.onRam(s, o); } }
     const rel = Math.hypot(a.vel.x - b.vel.x, a.vel.z - b.vel.z);
     const id = 'c' + a.index + b.index;
     this.near(a, id, 'car', best, a.speed > 22 ? rel + 3 : 0);

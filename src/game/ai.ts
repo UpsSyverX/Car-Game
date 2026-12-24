@@ -2,6 +2,7 @@ import { clamp, damp, mod, noise1, wrapAngle } from '../core/math';
 import type { Rock, Track } from '../world/track';
 import { Vector3 } from 'three';
 import type { Car } from './car';
+import type { Lure } from './items';
 
 export interface Skill { pace: number; grip: number; bold: number; seed: number }
 
@@ -15,6 +16,8 @@ export class Driver {
   private nitroHold = 0;
   private readonly p = new Vector3();
   wantsReset = false;
+  /** Cubes and ducks on the road; empty without items. */
+  lures: readonly Lure[] = [];
   private mark = 0; private markTime = 0;
 
   constructor(readonly car: Car, readonly skill: Skill, private readonly track: Track, private readonly rocks: Rock[]) {}
@@ -77,6 +80,7 @@ export class Driver {
     let best = 0, bestCost = Infinity;
     const wander = noise1(time * 0.18 + this.skill.seed * 13) * 1.5;
     const near = this.rocks.filter((r) => mod(r.s - me.s, L) <= reach + 8);
+    const seen = this.lures.filter((r) => mod(r.s - me.s, L) <= reach + 8);
     for (let k = -8; k <= 8; k++) {
       const lane = k * 1.15;
       let cost = Math.abs(lane - wander) * 0.5 + Math.abs(lane - this.goal) * 0.35;
@@ -99,6 +103,10 @@ export class Driver {
       for (const r of near) {
         const q = track.index(r.s), gap = Math.abs(track.line[q] + lane - r.lat) - r.r;
         if (gap < 2.2) cost += (2.2 - gap) * 22;
+      }
+      for (const r of seen) {
+        const q = track.index(r.s), gap = Math.abs(track.line[q] + lane - r.lat) - r.r;
+        if (gap < 1.6) cost += (1.6 - gap) * r.cost;
       }
       if (cost < bestCost) { bestCost = cost; best = lane; }
     }

@@ -15,11 +15,13 @@ const DAMPER = 2 * 0.34 * Math.sqrt(SPRING);
 /** Normal top speed, m/s (187 km/h), and what nitro makes of it. */
 export const TOP_SPEED = 52;
 const NITRO = 1.31;
+/** Length of a spin after driving into something, seconds. */
+const SPIN = 1.05;
 
 export interface CarEvents { bump: number; land: number; splash: number; scrape: number }
 
 /** Latest word from the machine that drives a car. */
-export interface NetState { x: number; y: number; z: number; yaw: number; pitch: number; roll: number; vx: number; vy: number; vz: number; steer: number; boost: boolean; drift: boolean; brake: boolean; gas: boolean; nitro: number; dist: number; at: number }
+export interface NetState { x: number; y: number; z: number; yaw: number; pitch: number; roll: number; vx: number; vy: number; vz: number; steer: number; boost: boolean; drift: boolean; brake: boolean; gas: boolean; nitro: number; dist: number; at: number; star?: boolean; spin?: boolean }
 
 export class Car {
   /** Chassis origin: ground level under the middle of the car when at rest. */
@@ -48,6 +50,8 @@ export class Car {
   ice = 0;
   /** Driven by another player's machine: this one only follows. */
   net: NetState | null = null;
+  /** Seconds left of what an item did: untouchable and faster, pushed, spinning, safe from the next hit. */
+  star = 0; turbo = 0; spin = 0; safe = 0;
   readonly track: TrackPos = { i: -1, s: 0, lat: 0 };
   readonly controls = noControls();
   readonly wheelY: number[];
@@ -72,6 +76,7 @@ export class Car {
     this.yaw = track.heading(s);
     this.pitch = this.roll = this.yawRate = this.pitchRate = this.rollRate = this.steer = this.slip = 0;
     this.boosting = this.drifting = false;
+    this.star = this.turbo = this.spin = 0; this.safe = 1;
     this.lastComp.fill(TRAVEL);
     track.project(this.pos.x, this.pos.z, track.index(s), this.track);
     this.updateQuat();
@@ -80,10 +85,23 @@ export class Car {
   get fx() { return Math.sin(this.yaw); }
   get fz() { return Math.cos(this.yaw); }
 
-  private updateQuat() { this.quat.setFromEuler(E.set(this.pitch, this.yaw, this.roll, 'YXZ')); }
+  /** Two turns that slow down. Only for the eye: the car keeps its direction underneath. */
+  private get twirl() { if (this.spin <= 0) return 0; const k = this.spin / SPIN; return (1 - k * k) * Math.PI * 4; }
+  private updateQuat() { this.quat.setFromEuler(E.set(this.pitch, this.yaw + this.twirl, this.roll, 'YXZ')); }
+  private tick(dt: number) { this.star = Math.max(0, this.star - dt); this.turbo = Math.max(0, this.turbo - dt); this.spin = Math.max(0, this.spin - dt); this.safe = Math.max(0, this.safe - dt); }
+  /** Spin out, unless something protects the car. */
+  hit(): boolean {
+    if (this.star > 0 || this.safe > 0 || this.spin > 0) return false;
+    this.spin = SPIN; this.safe = SPIN + 2; this.turbo = 0;
+    this.vel.y += 3;
+    return true;
+  }
 
   step(dt: number, track: Track, terrain: Terrain, solid: Solid) {
     const c = this.controls, fx = this.fx, fz = this.fz;
+    this.tick(dt);
+    if (this.spin > 0) { c.throttle = c.brake = c.steer = 0; c.drift = c.nitro = false; }
+    const star = this.star > 0;
     // Local frame: forward (fx, fz), left (fz, -fx). Positive steer input means right.
     let vf = this.vel.x * fx + this.vel.z * fz;
     let vl = this.vel.x * fz - this.vel.z * fx;
@@ -92,16 +110,17 @@ export class Car {
     this.steer += (clamp(c.steer, -1, 1) - this.steer) * damp(c.steer === 0 ? 10 : 7.5, dt);
 
     // Nitro.
-    this.boosting = c.nitro && this.nitro > 0 && (this.boosting || this.nitro > 0.04);
-    if (this.boosting) this.nitro = Math.max(0, this.nitro - dt / 2.9);
+    const burn = c.nitro && this.nitro > 0 && (this.boosting || this.nitro > 0.04);
+    this.boosting = burn || this.turbo > 0;
+    if (burn && this.turbo <= 0) this.nitro = Math.max(0, this.nitro - dt / 2.9);
 
-    const pace = this.top / TOP_SPEED, vmax = this.top * (this.boosting ? NITRO : 1) * this.power, slick = 1 - this.ice;
+    const pace = this.top / TOP_SPEED, vmax = this.top * (this.boosting ? NITRO : star ? 1.17 : 1) * this.power, slick = star ? 1 : 1 - this.ice;
     let accel = 0;
     this.braking = false;
     if (onGround) {
       const gas = this.boosting ? 1 : c.throttle;
       if (gas > 0) {
-        const push = (this.boosting ? 27 : 17) * this.power * Math.max(1, pace) * (0.42 + 0.58 * slick);
+        const push = (this.boosting ? 27 : star ? 23 : 17) * this.power * Math.max(1, pace) * (0.42 + 0.58 * slick);
         accel += gas * push * Math.max(vf > vmax ? -0.35 : 0, 1 - Math.pow(Math.max(vf, 0) / vmax, 1.7));
         if (vf < 0) accel += 14;
       }
@@ -115,7 +134,8 @@ export class Car {
       const off = clamp((Math.abs(this.track.lat) - track.def.road - 1.5) / 6, 0, 1);
       // Past the edge of the road the ground is loose: about half speed.
       const wild = clamp((Math.abs(this.track.lat) - track.wall(this.track.i, this.track.lat) + 1) / 5, 0, 1);
-      accel -= vf * (off * 0.09 + wild * 0.46 + this.wet * 0.1);
+      accel -= vf * (off * 0.09 + wild * 0.46 + this.wet * 0.1) * (star ? 0.3 : 1);
+      if (this.spin > 0) accel -= vf * 0.75;
     }
 
     // Drift: a held slide that keeps most of its speed.
@@ -216,9 +236,11 @@ export class Car {
     track.project(this.pos.x, this.pos.z, all ? -1 : this.track.i, this.track);
   }
   private search = 0;
+  private spun = false;
 
   /** Follow the last message: run it forward to now and ease towards that. */
   follow(dt: number, now: number, track: Track, terrain: Terrain) {
+    this.tick(dt);
     const n = this.net!, age = clamp(now - n.at + 0.05, 0, 0.4), tx = n.x + n.vx * age, ty = n.y + n.vy * age, tz = n.z + n.vz * age;
     this.vel.set(n.vx, n.vy, n.vz);
     this.pos.addScaledVector(this.vel, dt);
@@ -230,6 +252,9 @@ export class Car {
     this.yawRate = wrapAngle(this.yaw - before) / Math.max(dt, 1e-4);
     this.pitch += (n.pitch - this.pitch) * damp(12, dt); this.roll += (n.roll - this.roll) * damp(12, dt);
     this.steer += (n.steer - this.steer) * damp(12, dt);
+    if (n.star) this.star = Math.max(this.star, 0.5);
+    if (n.spin && !this.spun) { this.spin = SPIN; }
+    this.spun = !!n.spin;
     this.boosting = n.boost; this.drifting = n.drift; this.braking = n.brake; this.nitro = n.nitro;
     Object.assign(this.controls, { throttle: +n.gas, brake: +n.brake, steer: n.steer, drift: n.drift, nitro: n.boost });
     this.speed = Math.hypot(n.vx, n.vz);

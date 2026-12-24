@@ -41,6 +41,7 @@ export class Effects {
           this.particles.spawn(Puff.Dust, V.x, V.y + 0.1, V.z, c.vel.x * 0.24 + rnd(1.6), 0.7 + Math.random() * 1.5, c.vel.z * 0.24 + rnd(1.6), 0.9 + Math.random() * 1.3 + slide * 0.5, 0.2, 0.75 + s * (0.7 + 0.8 * Math.random()));
         }
       }
+      if (c.star > 0 && dt && Math.random() < dt * 30) this.glitter(c.pos.x, c.pos.y + 0.8, c.pos.z, c.vel.x * 0.55, c.vel.z * 0.55, 1, 2);
       this.due.set(c.index, budget);
 
       W.forEach((w, i) => {
@@ -61,6 +62,10 @@ export class Effects {
     }
   }
 
+  /** Coloured stars: a cube breaks, a star shines. */
+  glitter(x: number, y: number, z: number, vx: number, vz: number, n: number, spread = 5) {
+    for (let i = 0; i < n; i++) this.particles.spawn(Puff.Glitter, x + rnd(0.7), y + rnd(0.6), z + rnd(0.7), vx + rnd(spread), 1.5 + Math.random() * 5, vz + rnd(spread), 0.45 + Math.random() * 0.5, 0.17 + Math.random() * 0.12, 0.05);
+  }
   burst(c: Car, strength: number) {
     for (let i = 0; i < 6 + strength * 18; i++)
       this.particles.spawn(Puff.Spark, c.pos.x + c.fx * 1.6 + rnd(0.8), c.pos.y + 0.6 + rnd(0.3), c.pos.z + c.fz * 1.6 + rnd(0.8), c.vel.x * 0.6 + rnd(6), 2 + Math.random() * 5, c.vel.z * 0.6 + rnd(6), 0.25 + Math.random() * 0.4, 0.045, 0.01);
