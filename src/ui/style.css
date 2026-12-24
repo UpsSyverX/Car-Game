@@ -151,10 +151,13 @@ table.results { border-collapse: collapse; font-size: 20px; font-variant-numeric
 .bare .hud > :not(.hud-wait), .bare .touch, .bare .item { visibility: hidden; }
 
 /* What one holds. The frame has the colours of the cubes. */
-.item { position: absolute; left: 50%; top: 20px; width: 104px; height: 104px; margin-left: -52px; padding: 0; border: 4px solid #fff; border-radius: 22px; background: rgb(20 9 5 / 0.3); pointer-events: auto; touch-action: none; opacity: 0.45; }
-.item.full { opacity: 1; border-color: transparent; background: radial-gradient(circle at 50% 38%, #6d625b, #2c2420 78%) padding-box, linear-gradient(135deg, #ff6b81, #ffc94d 35%, #4fd0c0 68%, #6f86f5) border-box; box-shadow: 0 2px 12px rgb(0 0 0 / 0.45); }
+.item { position: absolute; left: 50%; top: 20px; width: 104px; height: 104px; margin-left: -52px; padding: 0; border: 4px solid #fff; border-radius: 22px; background: none; pointer-events: auto; touch-action: none; opacity: 0.45; }
+.item.full { opacity: 1; border-color: transparent; }
+/* Only the frame is painted; the road shows through behind the picture. */
+.item.full::before { content: ''; position: absolute; inset: -4px; padding: 4px; border-radius: inherit; background: linear-gradient(135deg, #ff6b81, #ffc94d 35%, #4fd0c0 68%, #6f86f5); -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); pointer-events: none; }
+.is-touch .item.full::before { inset: -3px; padding: 3px; }
 .item i { display: block; position: absolute; inset: 3px; }
-.item img { width: 100%; height: 100%; display: block; pointer-events: none; -webkit-user-drag: none; filter: drop-shadow(0 2px 3px rgb(0 0 0 / 0.55)); }
+.item img { width: 100%; height: 100%; display: block; pointer-events: none; -webkit-user-drag: none; filter: drop-shadow(0 0 1px rgb(255 255 255 / 0.75)) drop-shadow(0 2px 3px rgb(0 0 0 / 0.5)); }
 .item b { position: absolute; right: -10px; bottom: -10px; min-width: 26px; padding: 2px 6px; border-radius: 8px; background: #fff; color: #2a120a; font-size: 15px; }
 .item:not(.ready) b { display: none; }
 .item.ready i { animation: ready 0.8s ease-in-out infinite; }
