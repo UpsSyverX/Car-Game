@@ -1,5 +1,5 @@
 /** Everything that differs between tracks: layout, land, light and what grows there. */
-export type MapId = 'canyon' | 'snow' | 'jungle' | 'silverstone';
+export type MapId = 'canyon' | 'snow' | 'jungle' | 'circuit';
 type Knots = readonly (readonly [number, number])[];
 type RGB = [number, number, number];
 
@@ -146,26 +146,29 @@ const jungle: MapDef = {
   },
 };
 
-const silverstone: MapDef = {
-  id: 'silverstone', name: 'Silverstone', blurb: 'The British circuit: wide asphalt, long straights, fast bends.', biome: 3, card: ['#b9d3ea', '#4f8a3a', '#4a4d52'],
-  // Drawn from corner angles, radii and straights at 0.7 of real size. Close to the real circuit, not a survey of it.
-  control: [
-    [0, 0], [0, 31], [0, 62], [0, 92], [0, 123], [0, 154], [0, 185], [-6, 215], [-22, 241],
-    [-40, 266], [-56, 292], [-64, 322], [-63, 352], [-58, 383], [-53, 413], [-47, 443], [-56, 471], [-85, 477],
-    [-114, 467], [-142, 472], [-140, 500], [-115, 518], [-89, 534], [-58, 540], [-28, 543], [3, 547], [33, 551],
-    [64, 555], [94, 558], [125, 562], [155, 566], [186, 570], [217, 574], [247, 577], [278, 581], [308, 585],
-    [339, 589], [369, 592], [400, 595], [429, 585], [447, 561], [455, 531], [470, 505], [499, 496], [526, 510],
-    [536, 538], [524, 566], [507, 591], [489, 617], [471, 642], [449, 663], [423, 679], [394, 688], [363, 693],
-    [333, 699], [303, 704], [272, 709], [242, 715], [212, 720], [181, 725], [151, 731], [121, 736], [90, 741],
-    [60, 747], [30, 752], [-1, 757], [-31, 763], [-61, 768], [-92, 765], [-119, 752], [-140, 729], [-150, 700],
-    [-158, 670], [-165, 640], [-173, 610], [-180, 580], [-188, 551], [-195, 521], [-205, 492], [-222, 466], [-244, 445],
-    [-263, 420], [-273, 392], [-276, 361], [-285, 332], [-307, 311], [-336, 301], [-364, 288], [-379, 262], [-378, 232],
-    [-369, 202], [-366, 172], [-370, 141], [-377, 111], [-383, 81], [-390, 51], [-397, 21], [-404, -9], [-411, -39],
-    [-418, -69], [-425, -99], [-432, -129], [-439, -159], [-446, -189], [-452, -219], [-447, -249], [-430, -274], [-403, -288],
-    [-372, -289], [-342, -284], [-311, -280], [-281, -275], [-251, -270], [-220, -265], [-190, -260], [-159, -256], [-132, -265],
-    [-122, -294], [-98, -312], [-68, -312], [-39, -301], [-17, -280], [-3, -253], [0, -222], [0, -191], [0, -160],
-    [0, -130], [0, -99], [0, -68], [0, -37], [0, -6],
-  ],
+/** Straights joined by round corners, as points about 30 m apart. The last straight must run up along x = 0. */
+function corners(list: [number, number, number][]): [number, number][] {
+  const out: [number, number][] = [[0, 0]], n = list.length;
+  const run = (x: number, z: number) => { const [px, pz] = out[out.length - 1], d = Math.hypot(x - px, z - pz), k = Math.max(1, Math.round(d / 30)); for (let i = 1; i <= k; i++) out.push([px + ((x - px) * i) / k, pz + ((z - pz) * i) / k]); };
+  list.forEach(([x, z, r], i) => {
+    const [ax, az] = list[(i + n - 1) % n], [bx, bz] = list[(i + 1) % n], la = Math.hypot(ax - x, az - z), lb = Math.hypot(bx - x, bz - z);
+    const ux = (ax - x) / la, uz = (az - z) / la, vx = (bx - x) / lb, vz = (bz - z) / lb, half = Math.acos(ux * vx + uz * vz) / 2, cut = r / Math.tan(half);
+    const mx = ux + vx, mz = uz + vz, ml = Math.hypot(mx, mz), far = r / Math.sin(half), cx = x + (mx / ml) * far, cz = z + (mz / ml) * far;
+    run(x + ux * cut, z + uz * cut);
+    const a = Math.atan2(z + uz * cut - cz, x + ux * cut - cx), turn = Math.PI - 2 * half, side = Math.sign(ux * vz - uz * vx) * -1, steps = Math.max(2, Math.round((r * turn) / 28));
+    for (let k = 1; k <= steps; k++) out.push([cx + Math.cos(a + (side * turn * k) / steps) * r, cz + Math.sin(a + (side * turn * k) / steps) * r]);
+  });
+  run(0, -30);
+  return out;
+}
+
+const circuit: MapDef = {
+  id: 'circuit', name: 'Kestrel Ring', blurb: 'A race circuit in green country: wide asphalt, long straights, fast bends.', biome: 3, card: ['#b9d3ea', '#4f8a3a', '#4a4d52'],
+  // Our own layout: x, z and radius of every corner.
+  control: corners([
+    [0, 450, 70], [265, 350, 85], [460, 590, 95], [790, 560, 60], [730, 240, 120], [460, 85, 60],
+    [590, -180, 85], [420, -465, 95], [170, -365, 80], [0, -505, 62],
+  ]),
   relax: 24,
   elevation: [[0.0, 2.2], [0.12, 3.4], [0.22, 2.4], [0.34, 3.6], [0.45, 5], [0.55, 4], [0.7, 2.6], [0.84, 1.4], [0.93, 1.6]],
   width: [[0.0, 10], [0.5, 10]],
@@ -180,5 +183,5 @@ const silverstone: MapDef = {
   },
 };
 
-export const MAPS: readonly MapDef[] = [canyon, snow, jungle, silverstone];
+export const MAPS: readonly MapDef[] = [canyon, snow, jungle, circuit];
 export const mapById = (id: string): MapDef => MAPS.find((m) => m.id === id) ?? canyon;

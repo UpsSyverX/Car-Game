@@ -62,23 +62,23 @@ Two of them belong to the map:
 
 | | Stays | Rolls |
 |---|---|---|
-| Rust Canyon | Cactus | Hay ball |
+| Rust Canyon | Cactus | Tumbleweed |
 | Frost Pass | Snowman | Snowball |
-| Mudvine | Frog | Coconut |
-| Silverstone | Traffic cone | Runaway wheel |
+| Mudvine | Rotten stump | Log |
+| Kestrel Ring | Traffic cone | Runaway wheel |
 
 The leader mostly gets the ones that stay, the back of the field rockets and now and then a star. After a spin a car is safe for two seconds. **Item cubes: Off** in the race settings gives a plain race; best laps are kept separately. In a group everyone sees the same items.
 
 ## Tracks
 
-![Frost Pass, Mudvine and Silverstone](docs/maps.jpg)
+![Frost Pass, Mudvine and Kestrel Ring](docs/maps.jpg)
 
 | Track | |
 |---|---|
 | Rust Canyon | Red rock, cracked mud, cacti, bones and tumbleweed |
 | Frost Pass | A snowed-in mountain road. The frozen lakes have hardly any grip |
 | Mudvine | A mud track through a jungle swamp, in the rain: fog on the pools, reeds, moss, frogs |
-| Silverstone | The British circuit, at 0.7 of real size. Redrawn from corner angles, radii and straights, so it is close to the real one but not a survey of it |
+| Kestrel Ring | A race circuit in green country, with stands, pits and barriers |
 
 Laps, top speed and the number of computer rivals can be set for every race. In the garage you choose the main paint (the rust stays) and the colour of your flag. Every car in a race flies another colour.
 

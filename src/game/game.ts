@@ -206,7 +206,7 @@ export class Game {
     this.race = new Race(world.track, rules.laps);
     this.items = new Items(world.track, world.terrain, world.rocks);
     this.items.reset(this.cars.length);
-    this.toys = new Toys(this.items, this.cars.length, world.def.biome);
+    this.toys = new Toys(this.items, this.cars.length, world.def.biome, world.metalMany);
     this.slot.biome = world.def.biome;
     world.scene.add(this.toys.group); world.planar.skip.push(this.toys.group);
     for (const d of this.drivers) d.lures = rules.items ? this.items.lures : [];
@@ -214,12 +214,13 @@ export class Game {
     this.items.onCube = (c, q) => { this.effects.glitter(q.x, q.y, q.z, c.vel.x * 0.5, c.vel.z * 0.5, 22, 7); if (mine(c)) this.audio.cube(); };
     this.items.onUse = (c, item) => this.usedItem(c, item);
     this.items.onHit = (c, h) => {
-      this.effects.glitter(h.x, h.y + 0.6, h.z, c.vel.x * 0.4, c.vel.z * 0.4, 16, 6);
+      this.effects.cloud(c, 0.9);
+      if (h.kind === 'trap' && world.def.biome === 3) this.effects.burst(c, 0.3);
       if (heard(c)) { this.audio.toy(world.def.biome, h.kind); }
       if (mine(c) && c.spin > 0) { this.audio.spinOut(); this.chase.kick(0.5); this.hud.toast(TOYS[world.def.biome][h.kind][2]); }
     };
     this.items.onDrop = (d) => this.group?.drop(d);
-    this.collisions.onRam = (a, b) => { this.effects.glitter(b.pos.x, b.pos.y + 0.8, b.pos.z, b.vel.x * 0.5, b.vel.z * 0.5, 18, 7); if (mine(b)) { this.audio.spinOut(); this.chase.kick(0.6); } else if (mine(a)) this.audio.boing(); };
+    this.collisions.onRam = (a, b) => { this.effects.burst(b, 0.7); if (mine(b)) { this.audio.spinOut(); this.chase.kick(0.6); } else if (mine(a)) this.audio.boing(); };
     this.race.onLap = (e) => {
       if (e.car.index || this.mode === 'demo') return;
       this.audio.lap();
@@ -236,7 +237,7 @@ export class Game {
   private usedItem(c: Car, item: Item) {
     if (c.pos.distanceTo(this.eye) > 45) return;
     if (item === 'trap' || item === 'ball') this.audio.toy(this.world.def.biome, item); else if (item === 'turbo') this.audio.whoosh();
-    if (item !== 'trap') this.effects.glitter(c.pos.x, c.pos.y + 0.9, c.pos.z, c.vel.x, c.vel.z, 14, 5);
+    if (item === 'star') this.effects.sparks(c, 26);
     if (!c.index && item === 'star') this.hud.toast('Star power');
   }
   private soloField(): Racer[] {

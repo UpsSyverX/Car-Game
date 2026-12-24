@@ -207,7 +207,7 @@ export class GameAudio {
     if (kind === 'trap') {
       if (biome === 0) { this.tone(900, 0.09, 0.12, 'square', 1500); setTimeout(() => this.tone(700, 0.2, 0.1, 'triangle', 300), 80); }
       else if (biome === 1) { this.burst(0.28, 1500, 'lowpass', 0.6); this.tone(620, 0.3, 0.06, 'sine', 300); }
-      else if (biome === 2) for (const t of [0, 170]) setTimeout(() => { this.tone(170, 0.07, 0.17, 'sawtooth', 210); setTimeout(() => this.tone(300, 0.09, 0.15, 'sawtooth', 190), 65); }, t);
+      else if (biome === 2) { this.burst(0.14, 900, 'bandpass', 0.9); this.tone(190, 0.14, 0.3, 'triangle', 90); }
       else { this.tone(330, 0.12, 0.2, 'triangle', 180); this.burst(0.1, 1200, 'bandpass', 0.4); }
     } else if (biome === 0) this.burst(0.35, 3000, 'bandpass', 0.5);
     else if (biome === 1) this.burst(0.4, 800, 'lowpass', 0.8);
