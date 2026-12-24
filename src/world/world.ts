@@ -1,8 +1,9 @@
-import { DirectionalLight, LOD, Scene, type Camera, type Object3D } from 'three';
+import { DirectionalLight, LOD, Scene, Sphere, type Camera, type Object3D } from 'three';
 import type { Preset } from '../core/quality';
 import { surface } from '../gfx/materials';
 import { SunShadows } from '../gfx/05-shadows';
 import { SUN_COLOR, SUN_INTENSITY } from '../gfx/tech';
+import { PlanarReflection } from '../gfx/07-planar';
 import { buildMesas, Cliffs } from './cliffs';
 import { buildProps, type Props } from './props';
 import { createSky } from './sky';
@@ -22,6 +23,7 @@ export class World {
   readonly solid = surface('car');
   readonly rockMat = surface('rock');
   readonly water;
+  readonly planar: PlanarReflection;
   private readonly props: Props;
   private readonly lods: { lod: LOD; base: number[] }[] = [];
 
@@ -34,6 +36,8 @@ export class World {
     this.props = buildProps(track, terrain, this.rocks, this.rockMat, this.solid);
     this.water = buildWater(track, terrain);
     scene.add(this.props.group, this.water);
+    this.planar = new PlanarReflection(track.water.map((w) => new Sphere(track.at(w.s, w.lat).setY(0), w.halfLen * 1.3)));
+    this.planar.skip.push(this.water, ...this.props.debris);
     scene.add(this.sun, this.sun.target);
     scene.traverse((o) => {
       if (o instanceof LOD) { o.autoUpdate = false; this.lods.push({ lod: o, base: o.levels.map((l) => l.distance) }); }

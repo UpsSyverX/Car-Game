@@ -4,6 +4,7 @@ import { Input, type Action } from '../core/input';
 import { AutoQuality, PRESETS, type Preset, type QualityMode } from '../core/quality';
 import { Effects } from '../fx/effects';
 import { Flames } from '../fx/flames';
+import { uWakes } from '../gfx/07-planar';
 import { Pipeline, type Wipe } from '../gfx/pipeline';
 import { initTechniques } from '../gfx/techniques';
 import { TECHS, techState, U, type TechState } from '../gfx/tech';
@@ -68,9 +69,10 @@ export class Game {
 
   constructor(readonly renderer: WebGLRenderer, ui: HTMLElement) {
     initTechniques(renderer, this.world);
-    this.pipeline = new Pipeline(renderer, this.world.shadows);
+    this.pipeline = new Pipeline(renderer, this.world.shadows, this.world.planar);
     for (const v of this.views) this.world.scene.add(v.group);
     this.world.scene.add(this.effects.skids.mesh);
+    this.world.planar.skip.push(this.effects.skids.mesh);
     this.fxScene.add(this.effects.particles.mesh, this.flames.mesh);
 
     const saved = localStorage.getItem('rustline.quality') as QualityMode | null;
@@ -292,6 +294,7 @@ export class Game {
     this.effects.update(cars, this.eye, dt);
     this.effects.particles.flush();
     if (dt) this.flames.update(dt);
+    cars.forEach((c, i) => uWakes.value[i].set(c.pos.x, c.pos.z, c.wet * Math.min(1, c.speed / 18), 0));
     this.world.updateLods(cam);
     cam.getWorldDirection(this.look).setY(0).normalize();
     this.world.shadows.follow(cars[0].pos, this.look);

@@ -53,6 +53,9 @@ export class SunShadows {
     this.sun.updateMatrixWorld(); this.sun.target.updateMatrixWorld();
   }
 
+  /** Keep the current map for the next draw of the same frame. */
+  reuse() { this.sun.shadow.autoUpdate = false; }
+
   enable(on: boolean) {
     this.sun.shadow.intensity = on ? 1 : 0;
     this.sun.shadow.autoUpdate = on;

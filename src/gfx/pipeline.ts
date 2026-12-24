@@ -6,6 +6,7 @@ import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import type { Preset } from '../core/quality';
 import { AO_COMPOSITE, Gtao, setCameraUniforms } from './04-gtao';
 import type { SunShadows } from './05-shadows';
+import type { PlanarReflection } from './07-planar';
 import { applyTech, commonUniforms, COMMON_GLSL, U, type TechState } from './tech';
 
 export const PASS_VERT = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 1.0, 1.0); }';
@@ -41,7 +42,7 @@ export class Pipeline {
     vec3 toSRGB(vec3 c) { c = clamp(c, 0.0, 1.0); return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); }
     void main() { gl_FragColor = vec4(toSRGB(texture2D(tHdr, vUv).rgb), 1.0); }`);
 
-  constructor(private readonly renderer: WebGLRenderer, private readonly shadows: SunShadows) {}
+  constructor(private readonly renderer: WebGLRenderer, private readonly shadows: SunShadows, private readonly planar: PlanarReflection) {}
 
   configure(p: Preset) {
     this.preset = p;
@@ -51,6 +52,7 @@ export class Pipeline {
     depthTexture.minFilter = depthTexture.magFilter = NearestFilter;
     this.sceneRT = new WebGLRenderTarget(1, 1, { type: HalfFloatType, format: RGBAFormat, samples: p.msaa, depthTexture });
     this.gtao.configure(p);
+    this.planar.configure(p.reflection);
     this.resize(this.w, this.h);
   }
 
@@ -60,6 +62,7 @@ export class Pipeline {
     this.sceneRT.setSize(this.w, this.h);
     this.comp.setSize(this.w, this.h);
     this.gtao.resize(this.w, this.h);
+    this.planar.resize(this.w, this.h);
     U.uRes.value.set(this.w, this.h);
   }
 
@@ -84,6 +87,11 @@ export class Pipeline {
     const r = this.renderer, t = this.effective(wanted);
     applyTech(t);
     this.shadows.enable(t.shadow);
+    if (t.planar && this.planar.visible(f.camera)) {
+      this.planar.render(r, f.scene, f.camera);
+      // The mirrored view already refreshed the shadow map for this frame.
+      this.shadows.reuse();
+    }
     r.setRenderTarget(this.sceneRT);
     r.clear();
     r.render(f.scene, f.camera);
