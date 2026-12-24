@@ -11,28 +11,55 @@ import type { SurfaceModule } from './materials';
  */
 export const uNoise = { value: null as Texture | null };
 
+const STRATA_GLSL = /* glsl */ `
+  vec3 strataAt(float y) {
+    float broad = texture2D(uNoise, vec2(0.13, y * 0.0105)).r, thin = texture2D(uNoise, vec2(0.71, y * 0.045)).a, line = texture2D(uNoise, vec2(0.37, y * 0.13)).r;
+    vec3 c = mix(vec3(0.33, 0.092, 0.048), vec3(0.60, 0.225, 0.095), smoothstep(0.38, 0.62, broad));
+    c = mix(c, vec3(0.72, 0.42, 0.235), smoothstep(0.58, 0.68, thin) * 0.8);
+    c = mix(c, vec3(0.205, 0.070, 0.055), smoothstep(0.42, 0.33, thin) * 0.75);
+    return c * (0.72 + 0.56 * line);
+  }`;
+/** The same layers as a lookup table over 256 m of height, for phones. */
+const uStrata = { value: null as Texture | null };
+
 export function bakeNoise(renderer: WebGLRenderer) {
   uNoise.value = bakeTexture(renderer, 1024, /* glsl */ `
     vec4 bake(vec2 uv) {
       return vec4(0.5 + 0.8 * fbm(uv, 4.0, 7, 1.0), 0.5 + 0.8 * fbm(uv, 48.0, 4, 2.0), ridged(uv, 6.0, 6, 3.0), 0.5 + 0.8 * fbm(uv, 7.0, 6, 4.0));
     }`);
+  uStrata.value = bakeTexture(renderer, 2048, `uniform sampler2D uNoise; ${STRATA_GLSL}\nvec4 bake(vec2 uv) { return vec4(strataAt(uv.x * 256.0 - 20.0), 1.0); }`, 4, { uNoise });
 }
 
 export const noiseModule: SurfaceModule = {
-  uniforms: { uNoise },
+  uniforms: { uNoise, uStrata },
   pars: /* glsl */ `
     uniform sampler2D uNoise;
-    vec3 triWeights(vec3 n) { vec3 w = pow(abs(n), vec3(5.0)); return w / (w.x + w.y + w.z); }
-    vec4 triplanar(sampler2D t, vec3 p, vec3 w) { return texture2D(t, p.zy) * w.x + texture2D(t, p.xz) * w.y + texture2D(t, p.xy) * w.z; }
+    #ifdef LITE
+      vec3 gDx, gDy; // screen derivatives of sPos, taken once outside any branch
+      // Drop the weak projections and skip their lookups: most pixels then read one texel instead of three.
+      vec3 triSharp(vec3 w) { w = max(w / (w.x + w.y + w.z) - 0.2, 0.0); return w / (w.x + w.y + w.z); }
+      vec4 triplanar(sampler2D t, vec3 p, vec3 w, float k) {
+        vec3 dx = gDx * k, dy = gDy * k; vec4 c = vec4(0.0);
+        if (w.x > 0.0) c += textureGrad(t, p.zy, dx.zy, dy.zy) * w.x;
+        if (w.y > 0.0) c += textureGrad(t, p.xz, dx.xz, dy.xz) * w.y;
+        if (w.z > 0.0) c += textureGrad(t, p.xy, dx.xy, dy.xy) * w.z;
+        return c;
+      }
+      #define RUTS 1
+    #else
+      vec3 triSharp(vec3 w) { return w / (w.x + w.y + w.z); }
+      vec4 triplanar(sampler2D t, vec3 p, vec3 w, float k) { return texture2D(t, p.zy) * w.x + texture2D(t, p.xz) * w.y + texture2D(t, p.xy) * w.z; }
+      #define RUTS 3
+    #endif
+    vec3 triWeights(vec3 n) { return triSharp(pow(abs(n), vec3(5.0))); }
     /** Sedimentary layers by height, slightly folded. */
-    vec3 strata(vec3 p, float warp) {
-      float y = p.y + warp * 3.2 + 0.012 * p.x;
-      float broad = texture2D(uNoise, vec2(0.13, y * 0.0105)).r, thin = texture2D(uNoise, vec2(0.71, y * 0.045)).a, line = texture2D(uNoise, vec2(0.37, y * 0.13)).r;
-      vec3 c = mix(vec3(0.33, 0.092, 0.048), vec3(0.60, 0.225, 0.095), smoothstep(0.38, 0.62, broad));
-      c = mix(c, vec3(0.72, 0.42, 0.235), smoothstep(0.58, 0.68, thin) * 0.8);
-      c = mix(c, vec3(0.205, 0.070, 0.055), smoothstep(0.42, 0.33, thin) * 0.75);
-      return c * (0.72 + 0.56 * line);
-    }`,
+    #ifdef LITE
+      uniform sampler2D uStrata;
+      vec3 strata(vec3 p, float warp) { return texture2D(uStrata, vec2((p.y + warp * 3.2 + 0.012 * p.x + 20.0) / 256.0, 0.5)).rgb; }
+    #else
+      ${STRATA_GLSL}
+      vec3 strata(vec3 p, float warp) { return strataAt(p.y + warp * 3.2 + 0.012 * p.x); }
+    #endif`,
   slots: {
     albedo: {
       ground: /* glsl */ `
@@ -50,7 +77,7 @@ export const noiseModule: SurfaceModule = {
           base = mix(base, base * vec3(0.62, 0.52, 0.48), smoothstep(0.60, 0.74, b.b) * 0.55);
           // Tyre tracks along the racing line.
           float w = vTrack.y + (texture2D(uNoise, q * 0.011).r - 0.5) * 7.0, ruts = 0.0;
-          for (int i = 0; i < 3; i++) {
+          for (int i = 0; i < RUTS; i++) {
             float o = float(i) * 2.3 - 2.6, d = abs(abs(w - o + float(i) * (a.a - 0.5) * 6.0) - 0.95);
             ruts = max(ruts, smoothstep(0.30, 0.16, d) * smoothstep(0.30, 0.52, texture2D(uNoise, q * 0.05 + float(i) * 0.37).a));
           }
@@ -63,7 +90,8 @@ export const noiseModule: SurfaceModule = {
       rock: /* glsl */ `
         if (uTNoise > 0.5) {
           vec3 w = triWeights(sNor);
-          vec4 a = triplanar(uNoise, sPos * 0.016, w), b = triplanar(uNoise, sPos * 0.13, w);
+          vec4 a = triplanar(uNoise, sPos * 0.016, w, 0.016); broad = a.a;
+          vec4 b = triplanar(uNoise, sPos * 0.13, w, 0.13);
           base = strata(sPos, a.r - 0.5 + (b.r - 0.5) * 0.18);
           base *= 0.72 + 0.56 * b.g;
           // Desert varnish: dark streaks running down the faces.
@@ -77,7 +105,7 @@ export const noiseModule: SurfaceModule = {
       car: /* glsl */ `
         if (uTNoise > 0.5) {
           vec3 w = triWeights(sNor);
-          vec4 a = triplanar(uNoise, sPos * 0.23 + 0.17, w), b = triplanar(uNoise, sPos * 1.15, w);
+          vec4 a = triplanar(uNoise, sPos * 0.23 + 0.17, w, 0.23), b = triplanar(uNoise, sPos * 1.15, w, 1.15);
           float eat = a.r * 0.62 + b.a * 0.38 + (0.35 - sPos.y * 0.10) * 0.35, need = 1.02 - rust * 0.60;
           rustMask = rust > 0.01 ? smoothstep(need - 0.015, need + 0.03, eat) : 0.0;
           // A chipped rim of bare primer around each rust patch.

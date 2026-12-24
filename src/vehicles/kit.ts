@@ -34,6 +34,8 @@ type V3 = [number, number, number];
 const UP = new Vector3(0, 1, 0);
 
 export class Builder {
+  /** While true, parts are built with far fewer triangles. */
+  static light = false;
   private parts: BufferGeometry[] = [];
 
   add(geo: BufferGeometry, f: Finish, pos: V3 = [0, 0, 0], rot: V3 = [0, 0, 0]): this {
@@ -53,7 +55,7 @@ export class Builder {
 
   /** Box with bevelled edges, so every panel catches a highlight. */
   box(f: Finish, size: V3, pos: V3, rot: V3 = [0, 0, 0], bevel = 0.025): this {
-    if (!bevel) return this.add(new BoxGeometry(...size), f, pos, rot);
+    if (!bevel || Builder.light) return this.add(new BoxGeometry(...size), f, pos, rot);
     return this.add(bevelBox(size, Math.min(bevel, Math.min(...size) * 0.35)), f, pos, rot);
   }
 
@@ -71,7 +73,7 @@ export class Builder {
 
   cyl(f: Finish, r: number | [number, number], h: number, pos: V3, rot: V3 = [0, 0, 0], seg = 14): this {
     const [a, b] = typeof r === 'number' ? [r, r] : r;
-    return this.add(new CylinderGeometry(a, b, h, seg), f, pos, rot);
+    return this.add(new CylinderGeometry(a, b, h, Builder.light ? Math.max(4, seg >> 1) : seg), f, pos, rot);
   }
 
   sphere(f: Finish, r: number, pos: V3, seg = 12): this {
@@ -79,13 +81,13 @@ export class Builder {
   }
 
   torus(f: Finish, r: number, tube: number, pos: V3, rot: V3 = [0, 0, 0]): this {
-    return this.add(new TorusGeometry(r, tube, 8, 18), f, pos, rot);
+    return this.add(new TorusGeometry(r, tube, Builder.light ? 5 : 8, Builder.light ? 12 : 18), f, pos, rot);
   }
 
   /** Straight bar between two points. */
   bar(f: Finish, a: V3, b: V3, r = 0.03, seg = 8): this {
     const A = new Vector3(...a), B = new Vector3(...b), d = B.clone().sub(A), l = d.length();
-    const g = new CylinderGeometry(r, r, l, seg);
+    const g = new CylinderGeometry(r, r, l, Builder.light ? 4 : seg);
     g.applyQuaternion(new Quaternion().setFromUnitVectors(UP, d.normalize()));
     return this.add(g, f, A.add(B).multiplyScalar(0.5).toArray() as V3);
   }

@@ -1,6 +1,6 @@
 import { DirectionalLight, LOD, Scene, Sphere, type Camera, type Object3D } from 'three';
 import type { Preset } from '../core/quality';
-import { surface } from '../gfx/materials';
+import { setLite, surface } from '../gfx/materials';
 import { SunShadows } from '../gfx/05-shadows';
 import { SUN_COLOR, SUN_INTENSITY } from '../gfx/tech';
 import { PlanarReflection } from '../gfx/07-planar';
@@ -46,6 +46,8 @@ export class World {
   }
 
   configure(p: Preset) {
+    setLite(p.lite);
+    for (const b of this.props.boulders) b.mesh.geometry = p.lite ? b.light : b.full;
     this.props.debris.forEach((m, i) => { m.count = Math.round(this.props.debrisCounts[i] * p.debris); });
     for (const { lod, base } of this.lods) lod.levels.forEach((l, i) => { l.distance = base[i] * p.lod; });
   }

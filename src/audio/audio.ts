@@ -3,6 +3,8 @@ import { clamp, lerp } from '../core/math';
 import type { Car } from '../game/car';
 import type { Vector3 } from 'three';
 
+/** Phone speakers are small and quiet. */
+const LEVEL = matchMedia('(pointer: coarse)').matches ? 1.15 : 0.75;
 const GEARS = [0, 13, 23, 34, 46, 75];
 
 /** One V8: detuned saws at the firing rate, a half-rate throb for the lope, and drive. */
@@ -68,12 +70,17 @@ export class GameAudio {
   muted = store.get('mute') === '1';
   private wasBoost = false;
 
-  /** Browsers only allow sound after a user gesture. */
+  /** Call from tap, click or key events: browsers only allow sound there, and phones not before the finger lifts. */
   unlock() {
-    if (this.ctx) { void this.ctx.resume(); return; }
+    if (this.ctx) { if (this.ctx.state !== 'running') void this.ctx.resume(); return; }
+    // iPhones treat web audio as a ringtone and mute it with the silent switch, unless it is declared as media.
+    const session = (navigator as unknown as { audioSession?: { type: string } }).audioSession;
+    if (session) session.type = 'playback';
+    else if (/iP(hone|ad|od)/.test(navigator.userAgent)) this.mediaFallback();
     const ctx = (this.ctx = new AudioContext());
+    void ctx.resume();
     this.master = ctx.createGain();
-    this.master.gain.value = this.muted ? 0 : 0.75;
+    this.master.gain.value = this.muted ? 0 : LEVEL;
     const comp = ctx.createDynamicsCompressor();
     comp.threshold.value = -16; comp.ratio.value = 5;
     this.master.connect(comp).connect(ctx.destination);
@@ -98,10 +105,23 @@ export class GameAudio {
     [this.gravel] = layer('bandpass', 260, 0.8);
   }
 
+  /** Older iPhones: a looping silent clip moves the page into the media channel. */
+  private mediaFallback() {
+    const n = 4000, b = new DataView(new ArrayBuffer(44 + n)), str = (o: number, s: string) => [...s].forEach((c, i) => b.setUint8(o + i, c.charCodeAt(0)));
+    str(0, 'RIFF'); b.setUint32(4, 36 + n, true); str(8, 'WAVEfmt '); b.setUint32(16, 16, true); b.setUint16(20, 1, true); b.setUint16(22, 1, true);
+    b.setUint32(24, 8000, true); b.setUint32(28, 8000, true); b.setUint16(32, 1, true); b.setUint16(34, 8, true); str(36, 'data'); b.setUint32(40, n, true);
+    for (let i = 0; i < n; i++) b.setUint8(44 + i, 128);
+    const a = new Audio(URL.createObjectURL(new Blob([b], { type: 'audio/wav' })));
+    a.loop = true;
+    void a.play().catch(() => {});
+  }
+
+  get running() { return this.ctx?.state === 'running'; }
+
   toggleMute() {
     this.muted = !this.muted;
     store.set('mute', this.muted ? '1' : '0');
-    if (this.ctx) this.master.gain.setTargetAtTime(this.muted ? 0 : 0.75, this.ctx.currentTime, 0.03);
+    if (this.ctx) this.master.gain.setTargetAtTime(this.muted ? 0 : LEVEL, this.ctx.currentTime, 0.03);
     return this.muted;
   }
   suspend(on: boolean) { if (this.ctx) void (on ? this.ctx.suspend() : this.ctx.resume()); }

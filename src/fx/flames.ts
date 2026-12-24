@@ -42,7 +42,7 @@ export class Flames {
         varying float vL, vHeat, vZ, vEdge;
         void main() {
           float scene = -perspectiveDepthToViewZ(texture2D(uDepth, gl_FragCoord.xy / uRes).x, uNear, uFar);
-          if (vHeat < 0.02 || scene < vZ - 0.03) discard;
+          if (vHeat < 0.02 || (uDirect < 0.5 && scene < vZ - 0.03)) discard;
           float a = pow(1.0 - vL, 1.3) * vHeat;
           // Blue core at the pipe, orange tongue behind it.
           vec3 c = mix(vec3(0.35, 0.6, 1.0), vec3(1.0, 0.34, 0.06), smoothstep(0.02, 0.32, vL));

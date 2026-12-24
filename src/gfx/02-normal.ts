@@ -63,12 +63,21 @@ export const normalModule: SurfaceModule = {
   uniforms: { uRockMap, uGroundMap, uMetalMap },
   pars: /* glsl */ `
     uniform sampler2D uRockMap, uGroundMap, uMetalMap;
-    vec3 triW(vec3 n) { vec3 w = pow(abs(n), vec3(4.0)); return w / (w.x + w.y + w.z); }
-    float triplanarA(vec3 p, vec3 w) { return texture2D(uNoise, p.zy).a * w.x + texture2D(uNoise, p.xz).a * w.y + texture2D(uNoise, p.xy).a * w.z; }
-    /** Slopes from three projections, back in the space of p. */
-    vec3 triSlope(sampler2D t, vec3 p, vec3 w) {
-      vec2 a = texture2D(t, p.zy).rg * 2.0 - 1.0, b = texture2D(t, p.xz).rg * 2.0 - 1.0, c = texture2D(t, p.xy).rg * 2.0 - 1.0;
-      return vec3(0.0, a.y, a.x) * w.x + vec3(b.x, 0.0, b.y) * w.y + vec3(c.x, c.y, 0.0) * w.z;
+    vec3 triW(vec3 n) { return triSharp(pow(abs(n), vec3(4.0))); }
+    /** Slopes from three projections, back in the space of p. The fourth value is the map's blue channel. */
+    vec4 triSlope(sampler2D t, vec3 p, vec3 w, float k) {
+      vec3 a = vec3(0.5), b = a, c = a;
+      #ifdef LITE
+        vec3 dx = gDx * k, dy = gDy * k;
+        if (w.x > 0.0) a = textureGrad(t, p.zy, dx.zy, dy.zy).rgb;
+        if (w.y > 0.0) b = textureGrad(t, p.xz, dx.xz, dy.xz).rgb;
+        if (w.z > 0.0) c = textureGrad(t, p.xy, dx.xy, dy.xy).rgb;
+      #else
+        a = texture2D(t, p.zy).rgb; b = texture2D(t, p.xz).rgb; c = texture2D(t, p.xy).rgb;
+      #endif
+      float blue = a.b * w.x + b.b * w.y + c.b * w.z;
+      a = a * 2.0 - 1.0; b = b * 2.0 - 1.0; c = c * 2.0 - 1.0;
+      return vec4(vec3(0.0, a.y, a.x) * w.x + vec3(b.x, 0.0, b.y) * w.y + vec3(c.x, c.y, 0.0) * w.z, blue);
     }`,
   slots: {
     normal: {
@@ -88,21 +97,31 @@ export const normalModule: SurfaceModule = {
       rock: /* glsl */ `
         if (uTNormal > 0.5) {
           vec3 w = triW(sNor);
-          float patchy = smoothstep(0.36, 0.62, triplanarA(sPos * 0.021 + 0.4, w)), soft = (1.0 - 0.65 * sandTop) * mix(0.35, 1.0, patchy);
-          bent = normalize(sNor + (triSlope(uRockMap, sPos * 0.085, w) * 0.85 + triSlope(uRockMap, sPos * 0.41 + 0.37, w) * 0.5) * soft);
-          float h = texture2D(uRockMap, sPos.zy * 0.085).b * w.x + texture2D(uRockMap, sPos.xz * 0.085).b * w.y + texture2D(uRockMap, sPos.xy * 0.085).b * w.z;
-          cavity = mix(0.55, 1.05, smoothstep(0.18, 0.55, h));
+          #ifdef LITE
+            float where = broad;
+          #else
+            float where = triplanar(uNoise, sPos * 0.021 + 0.4, w, 0.021).a;
+          #endif
+          float patchy = smoothstep(0.36, 0.62, where), soft = (1.0 - 0.65 * sandTop) * mix(0.35, 1.0, patchy);
+          vec4 big = triSlope(uRockMap, sPos * 0.085, w, 0.085);
+          vec3 fine = vec3(0.0);
+          #ifdef LITE
+            if (viewDist < 45.0)
+          #endif
+          fine = triSlope(uRockMap, sPos * 0.41 + 0.37, w, 0.41).xyz;
+          bent = normalize(sNor + (big.xyz * 0.85 + fine * 0.5) * soft);
+          cavity = mix(0.55, 1.05, smoothstep(0.18, 0.55, big.w));
           base *= mix(1.0, cavity, soft); diffuseColor.rgb = base;
         }`,
       car: /* glsl */ `
         if (uTNormal > 0.5) {
           vec3 w = triW(sNor);
           float sheet = rough > 0.9 ? 0.0 : metal > 0.9 ? 0.16 : 0.5;
-          vec3 s = triSlope(uMetalMap, sPos * 0.62, w) * sheet;
+          vec4 m = triSlope(uMetalMap, sPos * 0.62, w, 0.62); vec3 s = m.xyz * sheet;
           // Rust is pitted: borrow the rock map at a fine scale.
-          s += triSlope(uRockMap, sPos * 1.9, w) * (rustMask * 0.55 + (rough > 0.9 ? 0.18 : 0.0));
+          s += triSlope(uRockMap, sPos * 1.9, w, 1.9).xyz * (rustMask * 0.55 + (rough > 0.9 ? 0.18 : 0.0));
           bent = normalize(sNor + s);
-          float scr = (texture2D(uMetalMap, sPos.zy * 0.62).b * w.x + texture2D(uMetalMap, sPos.xz * 0.62).b * w.y + texture2D(uMetalMap, sPos.xy * 0.62).b * w.z) * step(rough, 0.9) * (1.0 - rustMask) * step(glow, 0.01);
+          float scr = m.w * step(rough, 0.9) * (1.0 - rustMask) * step(glow, 0.01);
           base = mix(base, vec3(0.55, 0.53, 0.50), scr * 0.5 * step(metal, 0.9)); diffuseColor.rgb = base;
         }`,
       flag: /* glsl */ `

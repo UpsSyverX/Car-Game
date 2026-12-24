@@ -43,11 +43,16 @@ export const roughnessModule: SurfaceModule = {
           rough = 0.94 - rutMask * 0.16;
           rough = mix(rough, 0.24, wetness * smoothstep(0.75, 0.3, texture2D(uNoise, vWPos.xz * 0.09).r + 0.1));
         }`,
-      rock: 'if (uTRough > 0.5) rough = 0.74 + 0.32 * texture2D(uRockMap, sPos.xz * 0.2 + sPos.y * 0.11).a;',
+      rock: /* glsl */ `
+        #ifdef LITE
+          rough = 0.9;
+        #else
+          if (uTRough > 0.5) rough = 0.74 + 0.32 * texture2D(uRockMap, sPos.xz * 0.2 + sPos.y * 0.11).a;
+        #endif`,
       car: /* glsl */ `
         if (uTRough > 0.5) {
           vec3 w = triW(sNor);
-          float smear = texture2D(uMetalMap, sPos.zy * 0.8).a * w.x + texture2D(uMetalMap, sPos.xz * 0.8).a * w.y + texture2D(uMetalMap, sPos.xy * 0.8).a * w.z;
+          float smear = triplanar(uMetalMap, sPos * 0.8, w, 0.8).a;
           // Fingerprints and heat haze on chrome, chalking on paint. Rubber stays flat.
           rough *= rough > 0.9 ? 1.0 : 0.62 + 0.76 * smear;
           rough = mix(rough, 0.95, max(rustMask, dirt * 0.85));

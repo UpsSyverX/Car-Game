@@ -38,6 +38,8 @@ export const U = {
   uFar: u(4000),
   /** 1 while rendering the mirrored view. */
   uMirror: u(0),
+  /** 1 when the preset draws straight into one target: surfaces add their own fog, particles use the depth buffer. */
+  uDirect: u(0),
   // Technique switches.
   uTNoise: u(0), uTNormal: u(0), uTRough: u(0), uTShadow: u(0), uTSss: u(0),
   uTPlanar: u(0), uTRim: u(0), uTFog: u(0), uTBloom: u(0), uTAces: u(0),
@@ -51,12 +53,12 @@ export function applyTech(t: TechState) {
 }
 
 export const COMMON_GLSL = /* glsl */ `
-uniform float uTime, uMirror;
+uniform float uTime, uMirror, uDirect;
 uniform float uTNoise, uTNormal, uTRough, uTShadow, uTSss, uTPlanar, uTRim, uTFog, uTBloom, uTAces;
 uniform vec3 uSunDir, uSunColor;
 `;
 export const commonUniforms = (): Uniforms => ({
-  uTime: U.uTime, uMirror: U.uMirror, uSunDir: U.uSunDir, uSunColor: U.uSunColor,
+  uTime: U.uTime, uMirror: U.uMirror, uDirect: U.uDirect, uSunDir: U.uSunDir, uSunColor: U.uSunColor,
   uTNoise: U.uTNoise, uTNormal: U.uTNormal, uTRough: U.uTRough, uTShadow: U.uTShadow, uTSss: U.uTSss,
   uTPlanar: U.uTPlanar, uTRim: U.uTRim, uTFog: U.uTFog, uTBloom: U.uTBloom, uTAces: U.uTAces,
 });

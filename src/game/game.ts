@@ -1,5 +1,5 @@
 import { store } from '../core/store';
-import { Scene, Vector3, WebGLRenderer } from 'three';
+import { Scene, Vector3, WebGLRenderer, type Material } from 'three';
 import { GameAudio } from '../audio/audio';
 import { Input, type Action } from '../core/input';
 import { AutoQuality, PRESETS, type Preset, type QualityMode } from '../core/quality';
@@ -68,7 +68,10 @@ export class Game {
   private readonly wipeLine = el('div.wipe', { hidden: true });
   private readonly demoName = el('div.demo-name', { hidden: true });
 
+  private readonly app: HTMLElement;
+
   constructor(readonly renderer: WebGLRenderer, ui: HTMLElement) {
+    this.app = ui.parentElement!;
     initTechniques(renderer, this.world);
     this.pipeline = new Pipeline(renderer, this.world.shadows, this.world.planar);
     for (const v of this.views) this.world.scene.add(v.group);
@@ -81,7 +84,7 @@ export class Game {
     const setQuality = (m: QualityMode) => { store.set('quality', m); this.setQuality(m); };
     this.lab = new Lab(this.tech, () => {}, setQuality);
     this.screens = new Screens({
-      start: () => this.startRace(), resume: () => this.setPaused(false), restart: () => this.startRace(), quit: () => this.toMenu(),
+      start: () => { this.goFullscreen(); this.startRace(); }, resume: () => this.setPaused(false), restart: () => this.startRace(), quit: () => this.toMenu(),
       lab: () => this.lab.toggle(), demo: () => this.startDemo(), mute: () => this.audio.toggleMute(), quality: setQuality,
     }, this.audio.muted);
     this.touch = touchControls(this.input, () => this.act('pause'), () => this.act('reset'));
@@ -89,9 +92,9 @@ export class Game {
 
     this.input.onAction = (a) => this.act(a);
     const wake = () => this.audio.unlock();
-    addEventListener('pointerdown', wake); addEventListener('keydown', wake);
-    addEventListener('touchstart', () => { this.input.touch.active = true; ui.classList.add('is-touch'); }, { once: true, passive: true });
-    if (matchMedia('(pointer: coarse)').matches) { this.input.touch.active = true; ui.classList.add('is-touch'); }
+    for (const e of ['pointerup', 'touchend', 'click', 'keydown']) addEventListener(e, wake);
+    addEventListener('touchstart', () => { this.input.touch.active = true; this.app.classList.add('is-touch'); this.resize(); }, { once: true, passive: true });
+    if (matchMedia('(pointer: coarse)').matches) { this.input.touch.active = true; this.app.classList.add('is-touch'); }
     document.addEventListener('visibilitychange', () => {
       if (document.hidden && this.playing) this.setPaused(true);
       this.audio.suspend(document.hidden);
@@ -198,18 +201,32 @@ export class Game {
       this.world.configure(p);
       this.world.shadows.configure(p);
       this.effects.particles.density = p.particles;
+      // Without a depth texture the effects are hidden by the ordinary depth test.
+      for (const m of [this.effects.particles.mesh, this.flames.mesh]) (m.material as Material).depthTest = p.lite;
     }
     this.lab.setQuality(this.quality, p.off);
     this.resize();
   }
   resize() {
-    const w = innerWidth, h = innerHeight, dpr = Math.min(devicePixelRatio || 1, this.preset.dpr);
+    // A phone held upright gets the game lying on its side, so it always has the full length of the screen.
+    const turned = this.input.touch.active && innerHeight > innerWidth && innerWidth < 600;
+    const w = turned ? innerHeight : innerWidth, h = turned ? innerWidth : innerHeight, dpr = Math.min(devicePixelRatio || 1, this.preset.dpr);
+    this.app.classList.toggle('turned', turned);
+    this.app.style.width = w + 'px'; this.app.style.height = h + 'px';
+    this.input.touch.turned = turned;
     this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(w, h, false);
     const k = dpr * this.preset.scale * (this.quality === 'auto' ? this.auto.scale : 1);
     this.pipeline.resize(w * k, h * k);
     this.chase.camera.aspect = w / h;
     this.chase.camera.updateProjectionMatrix();
+  }
+
+  /** Phones only, and only where the browser allows it (not on iPhones). */
+  private goFullscreen() {
+    if (!this.input.touch.active || document.fullscreenElement) return;
+    const lock = () => (screen.orientation as unknown as { lock?: (o: string) => Promise<void> }).lock?.('landscape').catch(() => {});
+    try { void document.documentElement.requestFullscreen?.({ navigationUI: 'hide' }).then(lock, () => {}); } catch { /* not allowed here */ }
   }
 
   // ---- simulation --------------------------------------------------------
@@ -338,6 +355,6 @@ export class Game {
       const p = this.quality === 'auto' ? this.auto.preset : '';
       this.lab.setInfo(`${p && p[0].toUpperCase() + p.slice(1) + ', '}${Math.round(this.fps)} fps`);
     }
-    if (this.quality === 'auto' && !this.paused && !document.hidden) this.auto.sample(dt);
+    if (this.quality === 'auto' && !document.hidden && ((this.mode === 'race' && !this.paused) || this.mode === 'demo')) this.auto.sample(dt);
   }
 }

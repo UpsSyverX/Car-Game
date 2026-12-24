@@ -18,26 +18,34 @@ export interface Preset {
   /** Techniques this preset never runs, whatever the Graphics Lab says. */
   off: readonly TechId[];
   shafts: boolean;
+  /** Built for phones: one render target, short shaders, light models. */
+  lite: boolean;
 }
 
 export const PRESETS: Record<PresetName, Preset> = {
-  low: { dpr: matchMedia('(pointer: coarse)').matches ? 1.5 : 1, scale: 0.8, msaa: 0, shadowSize: 1024, shadowTaps: 4, reflection: 0, aoSlices: 0, aoSteps: 0, fogSteps: 0, bloomLevels: 4, particles: 0.35, debris: 0.3, lod: 0.5, off: ['ao', 'planar'], shafts: false },
-  medium: { dpr: 1, scale: 1, msaa: 2, shadowSize: 1536, shadowTaps: 8, reflection: 0.35, aoSlices: 2, aoSteps: 3, fogSteps: 14, bloomLevels: 5, particles: 0.7, debris: 0.65, lod: 0.8, off: [], shafts: true },
-  high: { dpr: 1.5, scale: 1, msaa: 4, shadowSize: 2048, shadowTaps: 12, reflection: 0.5, aoSlices: 3, aoSteps: 4, fogSteps: 24, bloomLevels: 6, particles: 1, debris: 1, lod: 1, off: [], shafts: true },
+  low: { dpr: matchMedia('(pointer: coarse)').matches ? 1.5 : 1, scale: 0.8, msaa: 0, shadowSize: 1024, shadowTaps: 4, reflection: 0, aoSlices: 0, aoSteps: 0, fogSteps: 0, bloomLevels: 4, particles: 0.35, debris: 0.3, lod: 0.5, off: ['ao', 'planar'], shafts: false, lite: true },
+  medium: { dpr: 1, scale: 1, msaa: 2, shadowSize: 1536, shadowTaps: 8, reflection: 0.35, aoSlices: 2, aoSteps: 3, fogSteps: 14, bloomLevels: 5, particles: 0.7, debris: 0.65, lod: 0.8, off: [], shafts: true, lite: false },
+  high: { dpr: 1.5, scale: 1, msaa: 4, shadowSize: 2048, shadowTaps: 12, reflection: 0.5, aoSlices: 3, aoSteps: 4, fogSteps: 24, bloomLevels: 6, particles: 1, debris: 1, lod: 1, off: [], shafts: true, lite: false },
 };
 
 const ORDER: PresetName[] = ['low', 'medium', 'high'];
 
-/** Picks a starting preset, then trims render scale and steps presets until the frame time fits 60 fps. */
+/**
+ * Picks a starting preset, then trims render scale and steps presets until the frame time fits 60 fps.
+ * Phones stay on Low, where only the resolution moves.
+ */
 export class AutoQuality {
   scale = 1;
   private acc = 0; private frames = 0; private good = 0;
   private level: number;
-  private ceiling = 2;
+  private ceiling: number;
+  /** Frame rate before the last cut, to notice cuts that change nothing. */
+  private before = 0; private useless = 0; private capped = false;
   onChange: () => void = () => {};
 
   constructor() {
     const touch = matchMedia('(pointer: coarse)').matches;
+    this.ceiling = touch ? 0 : 2;
     this.level = touch ? 0 : (navigator.hardwareConcurrency ?? 4) >= 8 ? 2 : 1;
   }
   get preset(): PresetName { return ORDER[this.level]; }
@@ -49,14 +57,21 @@ export class AutoQuality {
     if (this.acc < 1.5) return;
     const fps = this.frames / this.acc;
     this.acc = this.frames = 0;
+    // Battery savers hold pages at 30 fps. If cutting pixels twice changes nothing there, give the sharpness back.
+    if (this.capped) { if (fps > 27 && fps < 33) return; this.capped = false; }
     if (fps < 52) {
       this.good = 0;
+      this.useless = this.before && Math.abs(fps - this.before) < 1 && fps > 28.5 && fps < 31 ? this.useless + 1 : 0;
+      this.before = fps;
+      if (this.useless >= 2) { this.capped = true; this.useless = this.before = 0; this.scale = 1; this.onChange(); return; }
       if (this.scale > 0.72 && fps > 34) this.scale = Math.max(0.7, this.scale - 0.12);
       else if (this.level > 0) { this.level--; this.scale = 1; this.ceiling = this.level; }
-      else if (this.scale > 0.5) this.scale -= 0.12;
+      else if (this.scale > 0.56) this.scale -= 0.14;
       else return;
       this.onChange();
-    } else if (fps > 57 && ++this.good >= 5) {
+    } else {
+      this.before = this.useless = 0;
+      if (fps <= 57 || ++this.good < 5) return;
       this.good = 0;
       if (this.scale < 1) this.scale = Math.min(1, this.scale + 0.12);
       else if (this.level < this.ceiling) this.level++;

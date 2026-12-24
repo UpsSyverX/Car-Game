@@ -23,7 +23,7 @@ Then open the address Vite prints (normally http://localhost:5173).
 |---|---|---|---|
 | Accelerate | W / Up | Right trigger | Automatic |
 | Brake, reverse | S / Down | Left trigger | Brake |
-| Steer | A D / Left Right | Left stick or D-pad | Slider on the left |
+| Steer | A D / Left Right | Left stick or D-pad | Slide a thumb anywhere on the left |
 | Drift | Space | A or right bumper | Drift |
 | Nitro | Shift | B or X | Nitro |
 | Put the car back on the track | R | Y | R |
@@ -33,6 +33,8 @@ Then open the address Vite prints (normally http://localhost:5173).
 | Mute | M | | Button in the menu |
 
 Drifting and passing close to other cars fill the nitro meter.
+
+On a phone held upright the game lies on its side, so turn the phone. Where the browser allows it, Start race also goes fullscreen.
 
 ## Graphics
 
@@ -66,10 +68,12 @@ Each technique is its own file in `src/gfx/`:
 | Ambient occlusion | off | 2 x 3 samples | 3 x 4 samples |
 | Water | sky colour only | mirror at 35% size | mirror at 50% size |
 | Fog | height fog, no shafts | 14 steps | 24 steps |
-| Peak draw calls | 234 | 402 | 404 |
-| Peak triangles | 0.8 M | 1.4 M | 1.5 M |
+| Peak draw calls | 231 | 399 | 401 |
+| Peak triangles | 0.5 M | 1.1 M | 1.2 M |
 
-High renders up to 1.5x on high-density screens. **Auto** (the default) starts on Low for touch devices and on Medium or High elsewhere, then changes resolution and preset until the game holds 60 fps.
+High renders up to 1.5x on high-density screens. Low is built for phones: it draws the scene and effects into one target, uses shorter shaders and lighter models, and adds fog in the surface shaders.
+
+**Auto** (the default) stays on Low for touch devices and adjusts only the resolution. Elsewhere it starts on Medium or High, then changes resolution and preset until the game holds 60 fps. It measures only while driving, and gives the resolution back if a battery saver holds the page at 30 fps.
 
 ### Frame rate
 
@@ -96,3 +100,4 @@ These need [Playwright](https://playwright.dev), which is not a dependency of th
 | `node tools/shot.cjs <dir> <scenes> <techniques> <preset>` | Repeatable screenshots |
 | `PORT=5173 node tools/ui.cjs <dir>` | Checks the Lab, demo mode, gamepad, touch and presets against a running dev server |
 | `node tools/fps.cjs` | Frame rate of each preset |
+| `PORT=5173 node tools/cost.cjs <preset>` | Drawing cost on a phone-sized screen, to compare two versions of the code |

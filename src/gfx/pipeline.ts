@@ -74,13 +74,17 @@ export class Pipeline {
     this.preset = p;
     this.sceneRT?.depthTexture?.dispose();
     this.sceneRT?.dispose();
-    const depthTexture = new DepthTexture(1, 1, UnsignedIntType);
-    depthTexture.minFilter = depthTexture.magFilter = NearestFilter;
-    this.sceneRT = new WebGLRenderTarget(1, 1, { type: HalfFloatType, format: RGBAFormat, samples: p.msaa, depthTexture });
+    let depthTexture: DepthTexture | null = null;
+    if (!p.lite) {
+      depthTexture = new DepthTexture(1, 1, UnsignedIntType);
+      depthTexture.minFilter = depthTexture.magFilter = NearestFilter;
+    }
+    this.sceneRT = new WebGLRenderTarget(1, 1, { type: HalfFloatType, format: RGBAFormat, samples: p.msaa, ...(depthTexture ? { depthTexture } : { depthBuffer: true }) });
+    U.uDirect.value = +p.lite;
     this.output.uniforms.uFxaa.value = +(p.msaa === 0);
     this.gtao.configure(p);
     this.fog.configure(p);
-    this.bloom.configure(p.bloomLevels);
+    this.bloom.configure(p.bloomLevels, p.lite);
     this.planar.configure(p.reflection);
     this.resize(this.w, this.h);
   }
@@ -89,9 +93,11 @@ export class Pipeline {
   resize(w: number, h: number) {
     this.w = Math.max(1, Math.round(w)); this.h = Math.max(1, Math.round(h));
     this.sceneRT.setSize(this.w, this.h);
-    this.comp.setSize(this.w, this.h);
-    this.gtao.resize(this.w, this.h);
-    this.fog.resize(this.w, this.h);
+    // The direct path never touches these; keep them tiny there to save memory.
+    const [pw, ph] = this.preset.lite ? [2, 2] : [this.w, this.h];
+    this.comp.setSize(pw, ph);
+    this.gtao.resize(pw, ph);
+    this.fog.resize(pw, ph);
     this.bloom.resize(this.w, this.h);
     this.planar.resize(this.w, this.h);
     U.uRes.value.set(this.w, this.h);
@@ -123,12 +129,32 @@ export class Pipeline {
       // The mirrored view already refreshed the shadow map for this frame.
       this.shadows.reuse();
     }
+    setCameraUniforms(f.camera);
+    U.uDepth.value = null;
     r.setRenderTarget(this.sceneRT);
     r.clear();
     r.render(f.scene, f.camera);
-    setCameraUniforms(f.camera);
-    U.uDepth.value = this.sceneRT.depthTexture;
+    if (this.preset.lite) r.render(f.fx, f.camera);
+    else this.compose(f, t);
+    const hdr = this.preset.lite ? this.sceneRT.texture : this.comp.texture;
 
+    if (t.bloom) this.bloom.render(this.pass, hdr, this.w, this.h);
+    this.output.uniforms.tBloom.value = this.bloom.texture;
+    this.output.uniforms.tHdr.value = hdr;
+    if (slice) {
+      const pr = r.getPixelRatio(), h = r.domElement.height;
+      r.setRenderTarget(null);
+      r.setScissorTest(true);
+      r.setScissor(slice[0] / pr, 0, (slice[1] - slice[0]) / pr, h / pr);
+    }
+    this.pass(this.output, null);
+    if (slice) r.setScissorTest(false);
+  }
+
+  /** Occlusion, fog and particles on top of the finished scene, using its depth. */
+  private compose(f: Frame, t: TechState) {
+    const r = this.renderer;
+    U.uDepth.value = this.sceneRT.depthTexture;
     if (t.ao) this.gtao.render(this.pass);
     this.composite.uniforms.uAoOn.value = +t.ao;
     this.fog.update(f.camera);
@@ -139,18 +165,6 @@ export class Pipeline {
 
     r.setRenderTarget(this.comp);
     r.render(f.fx, f.camera);
-
-    if (t.bloom) this.bloom.render(this.pass, this.comp.texture, this.w, this.h);
-    this.output.uniforms.tBloom.value = this.bloom.texture;
-    this.output.uniforms.tHdr.value = this.comp.texture;
-    if (slice) {
-      const pr = r.getPixelRatio(), h = r.domElement.height;
-      r.setRenderTarget(null);
-      r.setScissorTest(true);
-      r.setScissor(slice[0] / pr, 0, (slice[1] - slice[0]) / pr, h / pr);
-    }
-    this.pass(this.output, null);
-    if (slice) r.setScissorTest(false);
   }
 
   private readonly pass: Pass = (m, target) => {

@@ -74,11 +74,12 @@ function gate(width: number): BufferGeometry {
   return b.build();
 }
 
-export interface Props { group: Group; debris: InstancedMesh[]; debrisCounts: number[] }
+export interface Props { group: Group; boulders: { mesh: InstancedMesh; full: BufferGeometry; light: BufferGeometry }[]; debris: InstancedMesh[]; debrisCounts: number[] }
 
 export function buildProps(track: Track, terrain: Terrain, rocks: Rock[], rockMat: Material, solidMat: Material): Props {
   const group = new Group(), R = rng(21), L = track.length;
   const variants = [0, 1, 2, 3].map((i) => boulder(i + 1, 5));
+  const light = [0, 1, 2, 3].map((i) => boulder(i + 1, 2)), boulders: Props['boulders'] = [];
   const sector = (s: number) => Math.min(SECTORS - 1, Math.floor((mod(s, L) / L) * SECTORS));
 
   // Boulders: one instanced mesh per shape and track sector, so culling still works.
@@ -94,6 +95,7 @@ export function buildProps(track: Track, terrain: Terrain, rocks: Rock[], rockMa
     m.castShadow = m.receiveShadow = true;
     m.computeBoundingSphere();
     group.add(m);
+    boulders.push({ mesh: m, full: variants[v], light: light[v] });
   }
 
   // Loose stones and bushes, never on the driven line.
@@ -145,12 +147,14 @@ export function buildProps(track: Track, terrain: Terrain, rocks: Rock[], rockMa
   const mirrored = arrowBoard();
   mirror(mirrored);
   const place = (geo: BufferGeometry, ms: Matrix4[]) => {
-    if (!ms.length) return;
-    const m = new InstancedMesh(geo, solidMat, ms.length);
-    ms.forEach((x, i) => m.setMatrixAt(i, x));
-    m.castShadow = m.receiveShadow = true;
-    m.computeBoundingSphere();
-    group.add(m);
+    // They were placed in lap order: a few neighbours per mesh keeps culling useful.
+    for (let k = 0; k < ms.length; k += 6) {
+      const part = ms.slice(k, k + 6), m = new InstancedMesh(geo, solidMat, part.length);
+      part.forEach((x, i) => m.setMatrixAt(i, x));
+      m.castShadow = m.receiveShadow = true;
+      m.computeBoundingSphere();
+      group.add(m);
+    }
   };
   const flip = new Matrix4().makeScale(-1, 1, 1);
   place(arrowBoard(), boards.filter((m) => m.determinant() > 0));
@@ -163,7 +167,7 @@ export function buildProps(track: Track, terrain: Terrain, rocks: Rock[], rockMa
   g.rotation.y = track.heading(0);
   g.castShadow = g.receiveShadow = true;
   group.add(g);
-  return { group, debris, debrisCounts };
+  return { group, boulders, debris, debrisCounts };
 }
 
 function mirror(g: BufferGeometry) {

@@ -34,6 +34,7 @@ const tests = {
     ok('Low locks AO and planar', (await p.locator('.tog[disabled]').count()) === 2);
     await p.click('.lab >> text=Medium');
     await p.keyboard.press('g'); ok('G closes the lab', !(await p.isVisible('.lab')));
+    await p.waitForTimeout(1000); ok('GO is gone', await p.evaluate(() => getComputedStyle(document.querySelector('.count')).opacity === '0'));
     await p.keyboard.press('v'); ok('V starts the demo', await p.evaluate(() => game.mode === 'demo'));
     for (const [i, t] of [[1, 3.6], [2, 12.6], [3, 27.5], [4, 33.6]]) {
       await p.evaluate((t) => { const r = game.pipeline.render; game.pipeline.render = () => {}; while (game.demoTime < t) game.frame(1 / 60); game.pipeline.render = r; game.frame(1 / 60); }, t);
@@ -50,23 +51,41 @@ const tests = {
     await p.screenshot({ path: out + '/pause.png' });
   },
   async touch(b) {
-    const { deviceScaleFactor, ...ph } = devices['iPhone 13 landscape'];
-    const p = await open(b, { ...ph, deviceScaleFactor: 2 });
-    await p.evaluate(() => game.setQuality('low')); await frames(p, 2);
-    await p.screenshot({ path: out + '/phone_menu.png' });
-    await p.tap('text=Start race'); await frames(p, 330);
-    ok('touch accelerates by itself', await p.evaluate(() => game.cars[0].speed > 5));
-    const s = await p.locator('.stick').boundingBox(), d = await p.locator('.t-drift').boundingBox(), c = await p.context().newCDPSession(p);
+    const { deviceScaleFactor, viewport, screen, ...ph } = devices['iPhone 13'];
     const pt = (x, y, id) => ({ x, y, id });
-    await c.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [pt(s.x + s.width * 0.85, s.y + s.height / 2, 1), pt(d.x + d.width / 2, d.y + d.height / 2, 2)] });
-    await frames(p, 20);
-    ok('stick and Drift together', await p.evaluate(() => game.cars[0].controls.steer > 0.5 && game.cars[0].controls.drift));
-    await p.screenshot({ path: out + '/phone_race.png' });
-    await c.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await frames(p, 2);
-    ok('release', await p.evaluate(() => game.input.touch.steer === 0 && !game.input.touch.drift));
-    await p.tap('.t-pause'); ok('touch pause', await p.isVisible('text=Resume'));
-    await p.setViewportSize({ width: 390, height: 844 }); await p.tap('text=Resume'); await frames(p, 2);
-    await p.screenshot({ path: out + '/phone_portrait.png' });
+    // Sideways with browser bars, then upright: there the game must lie on its side and steer along the long edge.
+    for (const [name, w, h] of [['wide', 750, 330], ['upright', 390, 664]]) {
+      const p = await open(b, { ...ph, viewport: { width: w, height: h }, deviceScaleFactor: 2 }), up = h > w;
+      await p.evaluate(() => game.setQuality('low')); await frames(p, 2);
+      ok(name + ': no sound before a tap', await p.evaluate(() => !game.audio.running));
+      await p.screenshot({ path: `${out}/phone_${name}_menu.png` });
+      await p.tap('text=Start race'); await p.waitForTimeout(150);
+      ok(name + ': sound runs after the tap', await p.evaluate(() => game.audio.running));
+      ok(name + ': on its side', (await p.evaluate(() => document.querySelector('#app').classList.contains('turned'))) === up);
+      ok(name + ': canvas fills the long side', await p.evaluate(() => Math.abs(game.chase.camera.aspect - Math.max(innerWidth, innerHeight) / Math.min(innerWidth, innerHeight)) < 0.01));
+      await frames(p, 330);
+      const gone = () => game.mode === 'race' && !document.querySelector('.count').getAnimations().length && getComputedStyle(document.querySelector('.count')).opacity === '0';
+      ok(name + ': GO is gone', await p.waitForFunction(gone, null, { timeout: 6000 }).then(() => true, () => false));
+      ok(name + ': accelerates by itself', await p.evaluate(() => game.cars[0].speed > 5));
+      const c = await p.context().newCDPSession(p), touch = (type, touchPoints) => c.send('Input.dispatchTouchEvent', { type, touchPoints });
+      const d = await p.locator('.t-drift').boundingBox(), D = pt(d.x + d.width / 2, d.y + d.height / 2, 2);
+      // Thumb lands well away from the drawn stick and slides towards the driver's right.
+      const A = up ? pt(150, 120, 1) : pt(120, 200, 1), B = up ? pt(150, 170, 1) : pt(170, 200, 1);
+      await touch('touchStart', [A]); await touch('touchStart', [A, D]); await touch('touchMove', [B, D]); await frames(p, 10);
+      ok(name + ': steers right while drifting', await p.evaluate(() => game.cars[0].controls.steer > 0.6 && game.cars[0].controls.drift));
+      await p.screenshot({ path: `${out}/phone_${name}_race.png` });
+      await touch('touchEnd', []); await frames(p, 2);
+      ok(name + ': release', await p.evaluate(() => game.input.touch.steer === 0 && !game.input.touch.drift));
+      const boxes = await p.evaluate(() => [...document.querySelectorAll('.touch button, .hud-pos, .hud-lap, .hud-time, .hud-speed, .stick')].map((e) => { const r = e.getBoundingClientRect(); return [e.className, r.left, r.top, r.right, r.bottom]; }));
+      const hit = []; boxes.forEach((a, i) => boxes.slice(i + 1).forEach((q) => { if (a[1] < q[3] - 1 && q[1] < a[3] - 1 && a[2] < q[4] - 1 && q[2] < a[4] - 1) hit.push(a[0] + ' / ' + q[0]); }));
+      ok(name + ': nothing overlaps', !hit.length, hit.join(', '));
+      ok(name + ': all on screen', boxes.every((a) => a[1] >= 0 && a[2] >= 0 && a[3] <= w && a[4] <= h));
+      await p.tap('.t-pause'); ok(name + ': pause', await p.isVisible('text=Resume')); await frames(p, 1);
+      await p.screenshot({ path: `${out}/phone_${name}_pause.png` });
+      await p.tap('text=Graphics Lab >> visible=true'); await frames(p, 1);
+      await p.screenshot({ path: `${out}/phone_${name}_lab.png` });
+      await p.context().close();
+    }
   },
   async presets(b) {
     const p = await open(b, { viewport: { width: 960, height: 540 } });

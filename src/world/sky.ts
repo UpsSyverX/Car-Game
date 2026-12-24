@@ -24,7 +24,7 @@ vec3 skyFlat(vec3 d) {
 }
 `;
 
-export const SKY_HOOK: { pars: string; clouds: string; uniforms: Record<string, IUniform> } = { pars: '', clouds: '', uniforms: {} };
+export const SKY_HOOK: { pars: string; clouds: string; final: string; uniforms: Record<string, IUniform> } = { pars: '', clouds: '', final: '', uniforms: {} };
 
 export function createSky(): Mesh {
   const mat = new ShaderMaterial({
@@ -48,6 +48,7 @@ export function createSky(): Mesh {
         float disc = smoothstep(0.99925, 0.99945, s);
         // Without bloom the sun is a plain disc; with it, it is far brighter than white.
         c = mix(c, uTBloom > 0.5 ? vec3(190.0, 92.0, 30.0) : uTNoise > 0.5 ? vec3(1.8, 1.6, 1.25) : vec3(1.0, 0.93, 0.7), disc);
+        ${SKY_HOOK.final}
         gl_FragColor = vec4(c, 1.0);
       }`,
   });

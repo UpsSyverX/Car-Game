@@ -1,4 +1,4 @@
-import { Color, DoubleSide, FrontSide, MeshStandardMaterial, type IUniform } from 'three';
+import { Color, DoubleSide, FrontSide, MeshStandardMaterial, ShaderChunk, type IUniform } from 'three';
 import { COMMON_GLSL, commonUniforms } from './tech';
 
 /**
@@ -31,6 +31,24 @@ const FLAT: Record<Kind, string> = {
   car: `base = vColor.rgb; metal = vMat.x; rough = vMat.y; rust = vMat.z; glow = vMat.w;`,
   flag: `base = vec3(0.72, 0.035, 0.02);`,
 };
+
+const ALL: MeshStandardMaterial[] = [];
+/** Short shader variants for phones. This is the one switch that recompiles, and only the quality preset uses it. */
+export function setLite(on: boolean) {
+  for (const m of ALL) {
+    if ('LITE' in m.defines! === on) continue;
+    if (on) m.defines!.LITE = ''; else delete m.defines!.LITE;
+    m.needsUpdate = true;
+  }
+}
+// Ground and rock are rough everywhere, so on phones one blurred lookup serves both halves of the ambient light.
+const ENV_LITE = ShaderChunk.lights_fragment_maps.replace(/vec3 iblRadiance = getIBLRadiance\([^;]*;/, (all) => `
+  #if defined( LITE ) && ( defined( KIND_GROUND ) || defined( KIND_ROCK ) )
+    vec3 iblRadiance = irradiance * RECIPROCAL_PI;
+  #else
+    ${all}
+  #endif`);
+if (!ENV_LITE.includes('LITE')) throw new Error('three.js environment chunk changed: update materials.ts');
 
 export interface SurfaceOptions { vertPars?: string; vertPos?: string; vertNormal?: string; fragPars?: string; discardIf?: string; uniforms?: Record<string, IUniform> }
 
@@ -79,8 +97,11 @@ export function surface(kind: Kind, opt: SurfaceOptions = {}): MeshStandardMater
       .replace('#include <map_fragment>', `
         vec3 sPos = vSPos, sNor = normalize(vSNor), base = vec3(1.0);
         float metal = 0.0, rough = 0.9, rust = 0.0, glow = 0.0, cavity = 1.0;
-        float rustMask = 0.0, dirt = 0.0, wetness = 0.0, rutMask = 0.0, sandTop = 0.0; // written by noise, read by later slots
+        float rustMask = 0.0, dirt = 0.0, wetness = 0.0, rutMask = 0.0, sandTop = 0.0, broad = 0.5; // written by noise, read by later slots
         float viewDist = length(vViewPosition);
+        #ifdef LITE
+          gDx = dFdx(sPos); gDy = dFdy(sPos);
+        #endif
         ${opt.discardIf ? `if (${opt.discardIf}) discard;` : ''}
         ${FLAT[kind]}
         ${slot('albedo', kind)}
@@ -94,6 +115,7 @@ export function surface(kind: Kind, opt: SurfaceOptions = {}): MeshStandardMater
         vec3 bent = sNor;
         ${slot('normal', kind)}
         normal = normalize(vToView * bent) * faceDirection;`)
+      .replace('#include <lights_fragment_maps>', ENV_LITE)
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>\n${slot('light', kind)}`)
       .replace('#include <opaque_fragment>', `
         vec3 wNor = normalize((vec4(normal, 0.0) * viewMatrix).xyz);
@@ -108,5 +130,6 @@ export function surface(kind: Kind, opt: SurfaceOptions = {}): MeshStandardMater
     sh.fragmentShader = f;
   };
   mat.customProgramCacheKey = () => kind + MODULES.length + (opt.vertPos ?? '');
+  ALL.push(mat);
   return mat;
 }

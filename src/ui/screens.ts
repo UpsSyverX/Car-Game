@@ -37,6 +37,7 @@ export class Screens {
     const btn = (t: string, f: () => void, main = false) => el(main ? 'button.btn.main' : 'button.btn', { type: 'button', onclick: f }, t);
     const key = (k: string, t: string) => [el('b', {}, k), el('span', {}, t)];
     this.menu = el('section.screen', { 'aria-label': 'Main menu' },
+      el('div.turn-hint', {}, 'Turn your phone sideways'),
       el('h1', {}, 'RUSTLINE'),
       el('p', {}, 'Three laps of red rock canyon against five machines that should not be running. You start last.'),
       el('div.row', {}, btn('Start race', on.start, true), btn('Graphics Lab', on.lab), btn('Demo mode', on.demo), mute()),

@@ -43,16 +43,18 @@ export class Bloom {
 
   get texture() { return this.levels[0].texture; }
 
-  configure(count: number) {
+  private shift = 1;
+  configure(count: number, lite: boolean) {
+    this.shift = lite ? 2 : 1;
     this.levels.forEach((l) => l.dispose());
     this.levels = Array.from({ length: count }, () => hdrTarget());
   }
   resize(w: number, h: number) {
-    this.levels.forEach((l, i) => l.setSize(Math.max(1, w >> (i + 1)), Math.max(1, h >> (i + 1))));
+    this.levels.forEach((l, i) => l.setSize(Math.max(1, w >> (i + this.shift)), Math.max(1, h >> (i + this.shift))));
   }
 
   render(pass: Pass, hdr: Texture, w: number, h: number) {
-    this.src.value = hdr; this.px.value.set(1 / w, 1 / h);
+    this.src.value = hdr; this.px.value.set(this.shift / w, this.shift / h);
     pass(this.bright, this.levels[0]);
     for (let i = 1; i < this.levels.length; i++) { this.from(i - 1); pass(this.down, this.levels[i]); }
     for (let i = this.levels.length - 1; i > 0; i--) { this.from(i); pass(this.up, this.levels[i - 1]); }

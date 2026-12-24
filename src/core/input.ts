@@ -8,7 +8,7 @@ const DRIVE = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', '
 /** Keyboard, gamepad and touch folded into one set of controls. */
 export class Input {
   private readonly keys = new Set<string>();
-  readonly touch = { active: false, steer: 0, brake: false, drift: false, nitro: false };
+  readonly touch = { active: false, turned: false, steer: 0, brake: false, drift: false, nitro: false };
   onAction: (a: Action) => void = () => {};
   /** While false, driving keys keep their normal meaning (menus, scrolling). */
   driving = false;

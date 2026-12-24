@@ -3,7 +3,7 @@ import type { Car } from '../game/car';
 import { surface } from '../gfx/materials';
 import { commonUniforms } from '../gfx/tech';
 import { rng } from '../core/math';
-import { simpleWheelGeometry, wheelGeometry } from './kit';
+import { Builder, simpleWheelGeometry, wheelGeometry } from './kit';
 
 const M = new Matrix4(), Q = new Quaternion(), P = new Vector3(), S = new Vector3(), E = new Euler();
 
@@ -11,12 +11,18 @@ const M = new Matrix4(), Q = new Quaternion(), P = new Vector3(), S = new Vector
 export class CarView {
   readonly group = new Group();
   private readonly wheels: InstancedMesh;
+  private readonly body: Mesh;
+  private readonly fullBody: BufferGeometry; private readonly lightBody: BufferGeometry;
   private readonly fullWheel: BufferGeometry; private readonly simpleWheel: BufferGeometry;
   readonly flag: Mesh | null = null;
   private readonly wind = { value: new Vector3() };
 
   constructor(readonly car: Car, mat: Material) {
-    const body = new Mesh(car.spec.body(), mat);
+    this.fullBody = car.spec.body();
+    Builder.light = true;
+    this.lightBody = car.index ? car.spec.body() : this.fullBody;
+    Builder.light = false;
+    const body = (this.body = new Mesh(this.fullBody, mat));
     body.castShadow = body.receiveShadow = true;
     this.fullWheel = wheelGeometry(car.spec.rim, car.spec.spokes);
     this.simpleWheel = simpleWheelGeometry(car.spec.rim, car.spec.spokes);
@@ -34,7 +40,9 @@ export class CarView {
 
   /** Chunky wheels only where their lugs can be seen. `lod` is the preset's distance factor. */
   detail(eye: Vector3, lod: number) {
-    this.wheels.geometry = this.car.index && this.car.pos.distanceTo(eye) > (lod < 0.6 ? 0 : 34 * lod) ? this.simpleWheel : this.fullWheel;
+    const d = this.car.pos.distanceTo(eye), far = this.car.index > 0 && d > (lod < 0.6 ? 0 : 34 * lod);
+    this.wheels.geometry = far ? this.simpleWheel : this.fullWheel;
+    this.body.geometry = far && d > 16 ? this.lightBody : this.fullBody;
   }
 
   update(dt: number) {

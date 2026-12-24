@@ -1,6 +1,8 @@
 import { HalfFloatType, LinearFilter, Matrix4, RGBAFormat, Vector3, WebGLRenderTarget, type PerspectiveCamera } from 'three';
 import type { Preset } from '../core/quality';
 import { PARTICLE_HOOK } from '../fx/particles';
+import { SKY_HOOK } from '../world/sky';
+import { WATER_HOOK } from '../world/water';
 import { uNoise } from './01-noise';
 import { DEPTH_GLSL, depthUniforms } from './04-gtao';
 import { sunVisUniforms, SUN_VIS_GLSL } from './05-shadows';
@@ -106,16 +108,25 @@ export const FOG_COMPOSITE = /* glsl */ `
     col = mix(col, fogColor(rd), a);
   }`;
 
-/** The mirrored view has no post passes, so surfaces fog themselves there. */
+/** The mirrored view and the direct path have no post passes, so surfaces fog themselves there. */
 export const fogModule: SurfaceModule = {
   pars: FOG_GLSL,
   slots: {
-    final: `if (uMirror > 0.5 && uTFog > 0.5) {
-      vec3 rd = -wView; float a = 1.0 - exp(-fogDepth(cameraPosition * vec3(1.0, -1.0, 1.0), rd, distance(cameraPosition, vWPos)));
+    final: `if (uMirror + uDirect > 0.5 && uTFog > 0.5) {
+      vec3 rd = -wView; float a = 1.0 - exp(-fogDepth(cameraPosition * vec3(1.0, uMirror > 0.5 ? -1.0 : 1.0, 1.0), rd, distance(cameraPosition, vWPos)));
       outgoingLight = mix(outgoingLight, fogColor(rd), a);
     }`,
   },
 };
+
+SKY_HOOK.pars += FOG_GLSL;
+SKY_HOOK.final += 'if (uDirect > 0.5 && uTFog > 0.5) c = mix(c, fogColor(d), 1.0 - exp(-fogDepth(cameraPosition, d, 1500.0)));';
+WATER_HOOK.pars += FOG_GLSL;
+WATER_HOOK.body += /* glsl */ `
+  if (uDirect > 0.5 && uTFog > 0.5) {
+    vec3 rd = vWPos - cameraPosition; float l = length(rd); rd /= l;
+    col = mix(col, fogColor(rd), 1.0 - exp(-fogDepth(cameraPosition, rd, l)));
+  }`;
 
 PARTICLE_HOOK.pars += FOG_GLSL;
 PARTICLE_HOOK.body += /* glsl */ `

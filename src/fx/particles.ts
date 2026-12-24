@@ -70,8 +70,8 @@ export class Particles {
           float d = length(vUv);
           if (d > 1.0) discard;
           float scene = -perspectiveDepthToViewZ(texture2D(uDepth, gl_FragCoord.xy / uRes).x, uNear, uFar);
-          if (scene < vZ - 0.02) discard;
-          float soft = clamp((scene - vZ) / 0.7, 0.0, 1.0) * smoothstep(3.0, 9.0, vZ);
+          if (uDirect < 0.5 && scene < vZ - 0.02) discard;
+          float soft = (uDirect > 0.5 ? 1.0 : clamp((scene - vZ) / 0.7, 0.0, 1.0)) * smoothstep(3.0, 9.0, vZ);
           bool smoke = vType > 0.5 && vType < 1.5, fire = vType > 1.5 && vType < 2.5, spray = vType > 2.5 && vType < 3.5, spark = vType > 3.5;
           vec3 col = vec3(0.86, 0.56, 0.34);
           if (smoke) col = vec3(0.24, 0.20, 0.19);
