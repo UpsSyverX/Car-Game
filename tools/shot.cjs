@@ -4,8 +4,8 @@ const { spawn } = require('node:child_process');
 const [, , out = 'docs/shots', scenes = 'start', tech = 'all', preset = 'high', size = '1280x720'] = process.argv;
 const [w, h] = size.split('x').map(Number);
 (async () => {
-  const port = 5200 + Math.floor(Math.random() * 500);
-  const srv = spawn('node_modules/.bin/vite', ['--port', String(port), '--strictPort'], { stdio: 'ignore' });
+  const port = Number(process.env.PORT) || 5200 + Math.floor(Math.random() * 500); // PORT: use a server that is already running
+  const srv = process.env.PORT ? null : spawn('node_modules/.bin/vite', ['--port', String(port), '--strictPort'], { stdio: 'ignore' });
   const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
   let bad = 0;
   try {
@@ -55,6 +55,6 @@ const [w, h] = size.split('x').map(Number);
         console.log(file, JSON.stringify(info), ((Date.now() - t0) / 1000).toFixed(1) + 's');
       }
     }
-  } finally { await b.close(); srv.kill(); }
+  } finally { await b.close(); srv?.kill(); }
   console.log(bad ? `${bad} console problems` : 'console clean');
 })();

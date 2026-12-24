@@ -4,9 +4,10 @@ import {
 } from 'three';
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import type { Preset } from '../core/quality';
-import { AO_COMPOSITE, Gtao, setCameraUniforms } from './04-gtao';
+import { AO_COMPOSITE, DEPTH_GLSL, depthUniforms, Gtao, setCameraUniforms } from './04-gtao';
 import type { SunShadows } from './05-shadows';
 import type { PlanarReflection } from './07-planar';
+import { FOG_COMPOSITE, FOG_GLSL, VolumetricFog } from './09-fog';
 import { applyTech, commonUniforms, COMMON_GLSL, U, type TechState } from './tech';
 
 export const PASS_VERT = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 1.0, 1.0); }';
@@ -28,13 +29,17 @@ export class Pipeline {
   readonly speedBlur = { value: 0 };
 
   private readonly gtao = new Gtao();
+  private readonly fog = new VolumetricFog();
   private readonly composite = passMaterial({
     tScene: { value: null }, tAo: { value: this.gtao.target.texture }, uAoOn: { value: 0 },
+    tFog: { value: this.fog.target.texture }, uFogOn: { value: 0 }, ...depthUniforms(), ...this.fog.camera,
   }, /* glsl */ `
-    uniform sampler2D tScene, tAo; uniform float uAoOn;
+    ${DEPTH_GLSL} ${FOG_GLSL}
+    uniform sampler2D tScene, tAo, tFog; uniform float uAoOn, uFogOn; uniform vec3 uCamPos; uniform mat4 uCamMat;
     void main() {
       vec3 col = texture2D(tScene, vUv).rgb;
       ${AO_COMPOSITE}
+      ${FOG_COMPOSITE}
       gl_FragColor = vec4(col, 1.0);
     }`);
   private readonly output = passMaterial({ tHdr: { value: null } }, /* glsl */ `
@@ -52,6 +57,7 @@ export class Pipeline {
     depthTexture.minFilter = depthTexture.magFilter = NearestFilter;
     this.sceneRT = new WebGLRenderTarget(1, 1, { type: HalfFloatType, format: RGBAFormat, samples: p.msaa, depthTexture });
     this.gtao.configure(p);
+    this.fog.configure(p);
     this.planar.configure(p.reflection);
     this.resize(this.w, this.h);
   }
@@ -62,6 +68,7 @@ export class Pipeline {
     this.sceneRT.setSize(this.w, this.h);
     this.comp.setSize(this.w, this.h);
     this.gtao.resize(this.w, this.h);
+    this.fog.resize(this.w, this.h);
     this.planar.resize(this.w, this.h);
     U.uRes.value.set(this.w, this.h);
   }
@@ -100,6 +107,9 @@ export class Pipeline {
 
     if (t.ao) this.gtao.render(this.pass);
     this.composite.uniforms.uAoOn.value = +t.ao;
+    this.fog.update(f.camera);
+    if (t.fog && this.fog.marched) this.fog.render(this.pass);
+    this.composite.uniforms.uFogOn.value = t.fog ? (this.fog.marched ? 2 : 1) : 0;
     this.composite.uniforms.tScene.value = this.sceneRT.texture;
     this.pass(this.composite, this.comp);
 

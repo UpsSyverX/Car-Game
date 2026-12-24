@@ -6,10 +6,11 @@ import { bakeEnvironment, roughnessModule } from './03-roughness';
 import { bakeSunMap, shadowModule } from './05-shadows';
 import { sssModule } from './06-sss';
 import { rimModule } from './08-rim';
+import { fogModule } from './09-fog';
 import { MODULES } from './materials';
 
 /** Importing this file registers every technique with the materials and passes. */
-MODULES.push(noiseModule, normalModule, roughnessModule, shadowModule, sssModule, rimModule);
+MODULES.push(noiseModule, normalModule, roughnessModule, shadowModule, sssModule, rimModule, fogModule);
 
 export function initTechniques(renderer: WebGLRenderer, world: World) {
   bakeNoise(renderer);
