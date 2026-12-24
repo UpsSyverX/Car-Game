@@ -64,6 +64,7 @@ export const normalModule: SurfaceModule = {
   pars: /* glsl */ `
     uniform sampler2D uRockMap, uGroundMap, uMetalMap;
     vec3 triW(vec3 n) { vec3 w = pow(abs(n), vec3(4.0)); return w / (w.x + w.y + w.z); }
+    float triplanarA(vec3 p, vec3 w) { return texture2D(uNoise, p.zy).a * w.x + texture2D(uNoise, p.xz).a * w.y + texture2D(uNoise, p.xy).a * w.z; }
     /** Slopes from three projections, back in the space of p. */
     vec3 triSlope(sampler2D t, vec3 p, vec3 w) {
       vec2 a = texture2D(t, p.zy).rg * 2.0 - 1.0, b = texture2D(t, p.xz).rg * 2.0 - 1.0, c = texture2D(t, p.xy).rg * 2.0 - 1.0;
@@ -87,10 +88,10 @@ export const normalModule: SurfaceModule = {
       rock: /* glsl */ `
         if (uTNormal > 0.5) {
           vec3 w = triW(sNor);
-          float soft = 1.0 - 0.65 * sandTop;
+          float patchy = smoothstep(0.36, 0.62, triplanarA(sPos * 0.021 + 0.4, w)), soft = (1.0 - 0.65 * sandTop) * mix(0.35, 1.0, patchy);
           bent = normalize(sNor + (triSlope(uRockMap, sPos * 0.085, w) * 0.85 + triSlope(uRockMap, sPos * 0.41 + 0.37, w) * 0.5) * soft);
           float h = texture2D(uRockMap, sPos.zy * 0.085).b * w.x + texture2D(uRockMap, sPos.xz * 0.085).b * w.y + texture2D(uRockMap, sPos.xy * 0.085).b * w.z;
-          cavity = mix(0.42, 1.06, smoothstep(0.18, 0.55, h));
+          cavity = mix(0.55, 1.05, smoothstep(0.18, 0.55, h));
           base *= mix(1.0, cavity, soft); diffuseColor.rgb = base;
         }`,
       car: /* glsl */ `

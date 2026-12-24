@@ -66,7 +66,7 @@ export class Game {
   private readonly demoName = el('div.demo-name', { hidden: true });
 
   constructor(readonly renderer: WebGLRenderer, ui: HTMLElement) {
-    initTechniques(renderer);
+    initTechniques(renderer, this.world.scene);
     this.pipeline = new Pipeline(renderer);
     for (const v of this.views) this.world.scene.add(v.group);
     this.world.scene.add(this.effects.skids.mesh);

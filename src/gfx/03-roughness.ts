@@ -1,0 +1,59 @@
+import { BackSide, Mesh, PMREMGenerator, Scene, SphereGeometry, type Texture, type WebGLRenderer } from 'three';
+import { SKY_GLSL } from '../world/sky';
+import { uNoise } from './01-noise';
+import type { SurfaceModule } from './materials';
+import { passMaterial } from './pipeline';
+import { U } from './tech';
+
+/**
+ * 3. Roughness maps. Switches the surfaces from toon light to physically based shading: a roughness and
+ * metalness value per pixel, lit by the sun and by an environment map rendered from the game's own sky.
+ */
+export function bakeEnvironment(renderer: WebGLRenderer): Texture {
+  const scene = new Scene();
+  const mat = passMaterial({ uNoise }, /* glsl */ `
+    varying vec3 vDir; uniform sampler2D uNoise; ${SKY_GLSL}
+    void main() {
+      vec3 d = normalize(vDir);
+      vec3 c = skyGradient(d);
+      // A ring of canyon walls, so chrome has a horizon to reflect and ambient light is not a full dome.
+      float a = atan(d.x, d.z) / 6.2831853, sunSide = max(dot(normalize(d.xz), normalize(uSunDir.xz)), 0.0);
+      float ridge = 0.12 + 0.34 * texture2D(uNoise, vec2(a, 0.31)).r - 0.14 * pow(sunSide, 6.0);
+      vec3 wall = mix(vec3(0.50, 0.20, 0.10), vec3(0.17, 0.075, 0.055), smoothstep(-0.5, 0.7, dot(normalize(d.xz), normalize(uSunDir.xz))));
+      wall *= 0.8 + 0.5 * texture2D(uNoise, vec2(0.4, d.y * 0.6)).r;
+      c = mix(wall, c, smoothstep(ridge - 0.012, ridge + 0.012, d.y));
+      vec3 floorCol = vec3(0.36, 0.19, 0.105) * (0.75 + 0.5 * texture2D(uNoise, d.xz / max(-d.y, 0.05) * 0.12).r);
+      c = mix(floorCol, c, smoothstep(-0.03, 0.0, d.y));
+      gl_FragColor = vec4(c, 1.0);
+    }`, { side: BackSide, vertexShader: 'varying vec3 vDir; void main() { vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }' });
+  scene.add(new Mesh(new SphereGeometry(10, 48, 24), mat));
+  U.uTime.value = 0;
+  const pmrem = new PMREMGenerator(renderer);
+  const env = pmrem.fromScene(scene, 0.01).texture;
+  pmrem.dispose(); mat.dispose();
+  return env;
+}
+
+export const roughnessModule: SurfaceModule = {
+  slots: {
+    rough: {
+      ground: /* glsl */ `
+        if (uTRough > 0.5) {
+          rough = 0.94 - rutMask * 0.16;
+          rough = mix(rough, 0.24, wetness * smoothstep(0.75, 0.3, texture2D(uNoise, vWPos.xz * 0.09).r + 0.1));
+        }`,
+      rock: 'if (uTRough > 0.5) rough = 0.74 + 0.32 * texture2D(uRockMap, sPos.xz * 0.2 + sPos.y * 0.11).a;',
+      car: /* glsl */ `
+        if (uTRough > 0.5) {
+          vec3 w = triW(sNor);
+          float smear = texture2D(uMetalMap, sPos.zy * 0.8).a * w.x + texture2D(uMetalMap, sPos.xz * 0.8).a * w.y + texture2D(uMetalMap, sPos.xy * 0.8).a * w.z;
+          // Fingerprints and heat haze on chrome, chalking on paint. Rubber stays flat.
+          rough *= rough > 0.9 ? 1.0 : 0.62 + 0.76 * smear;
+          rough = mix(rough, 0.95, max(rustMask, dirt * 0.85));
+          metal *= (1.0 - rustMask * 0.92) * (1.0 - dirt * 0.8);
+        }`,
+      flag: 'rough = 0.92;',
+    },
+    light: 'reflectedLight.indirectDiffuse *= cavity; reflectedLight.indirectSpecular *= cavity;',
+  },
+};

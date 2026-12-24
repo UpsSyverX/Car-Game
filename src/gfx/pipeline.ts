@@ -4,6 +4,7 @@ import {
 } from 'three';
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import type { Preset } from '../core/quality';
+import { AO_COMPOSITE, Gtao, setCameraUniforms } from './04-gtao';
 import { applyTech, commonUniforms, COMMON_GLSL, U, type TechState } from './tech';
 
 export const PASS_VERT = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 1.0, 1.0); }';
@@ -12,6 +13,7 @@ export const passMaterial = (uniforms: Record<string, IUniform>, fragmentShader:
 
 export const hdrTarget = (w = 1, h = 1) => new WebGLRenderTarget(w, h, { type: HalfFloatType, format: RGBAFormat, minFilter: LinearFilter, magFilter: LinearFilter, depthBuffer: false });
 
+export type Pass = (m: ShaderMaterial, target: WebGLRenderTarget | null) => void;
 export interface Frame { renderer: WebGLRenderer; scene: Scene; fx: Scene; camera: PerspectiveCamera }
 export interface Wipe { from: TechState; to: TechState; at: number }
 
@@ -23,9 +25,16 @@ export class Pipeline {
   private w = 1; private h = 1;
   readonly speedBlur = { value: 0 };
 
-  private readonly composite = passMaterial({ tScene: { value: null } }, /* glsl */ `
-    uniform sampler2D tScene;
-    void main() { gl_FragColor = vec4(texture2D(tScene, vUv).rgb, 1.0); }`);
+  private readonly gtao = new Gtao();
+  private readonly composite = passMaterial({
+    tScene: { value: null }, tAo: { value: this.gtao.target.texture }, uAoOn: { value: 0 },
+  }, /* glsl */ `
+    uniform sampler2D tScene, tAo; uniform float uAoOn;
+    void main() {
+      vec3 col = texture2D(tScene, vUv).rgb;
+      ${AO_COMPOSITE}
+      gl_FragColor = vec4(col, 1.0);
+    }`);
   private readonly output = passMaterial({ tHdr: { value: null } }, /* glsl */ `
     uniform sampler2D tHdr;
     vec3 toSRGB(vec3 c) { c = clamp(c, 0.0, 1.0); return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); }
@@ -40,6 +49,7 @@ export class Pipeline {
     const depthTexture = new DepthTexture(1, 1, UnsignedIntType);
     depthTexture.minFilter = depthTexture.magFilter = NearestFilter;
     this.sceneRT = new WebGLRenderTarget(1, 1, { type: HalfFloatType, format: RGBAFormat, samples: p.msaa, depthTexture });
+    this.gtao.configure(p);
     this.resize(this.w, this.h);
   }
 
@@ -48,6 +58,7 @@ export class Pipeline {
     this.w = Math.max(1, Math.round(w)); this.h = Math.max(1, Math.round(h));
     this.sceneRT.setSize(this.w, this.h);
     this.comp.setSize(this.w, this.h);
+    this.gtao.resize(this.w, this.h);
     U.uRes.value.set(this.w, this.h);
   }
 
@@ -74,11 +85,14 @@ export class Pipeline {
     r.setRenderTarget(this.sceneRT);
     r.clear();
     r.render(f.scene, f.camera);
+    setCameraUniforms(f.camera);
+    U.uDepth.value = this.sceneRT.depthTexture;
 
+    if (t.ao) this.gtao.render(this.pass);
+    this.composite.uniforms.uAoOn.value = +t.ao;
     this.composite.uniforms.tScene.value = this.sceneRT.texture;
     this.pass(this.composite, this.comp);
 
-    U.uDepth.value = this.sceneRT.depthTexture;
     r.setRenderTarget(this.comp);
     r.render(f.fx, f.camera);
 
@@ -93,9 +107,9 @@ export class Pipeline {
     if (slice) r.setScissorTest(false);
   }
 
-  private pass(m: ShaderMaterial, target: WebGLRenderTarget | null) {
+  private readonly pass: Pass = (m, target) => {
     this.renderer.setRenderTarget(target);
     this.quad.material = m;
     this.quad.render(this.renderer);
-  }
+  };
 }
