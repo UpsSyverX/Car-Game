@@ -1,0 +1,74 @@
+import { Vector3 } from 'three';
+import type { Car } from '../game/car';
+import type { Terrain } from '../world/terrain';
+import { Particles, Puff } from './particles';
+import { Skids } from './skids';
+
+const V = new Vector3(), D = new Vector3();
+const rnd = (a: number) => (Math.random() - 0.5) * 2 * a;
+
+/** Turns car state into dust, ruts, spray, smoke and sparks. */
+export class Effects {
+  readonly particles = new Particles();
+  readonly skids = new Skids();
+  private readonly due = new Map<number, number>();
+
+  constructor(private readonly terrain: Terrain) {}
+
+  update(cars: readonly Car[], eye: Vector3, dt: number) {
+    for (const c of cars) {
+      const far = c.pos.distanceToSquared(eye) > 170 * 170;
+      const W = c.spec.wheels;
+      const slide = Math.min(1, Math.abs(c.slip) * 2.2), ground = c.grounded > 1;
+      // Dust from the rear wheels, about one puff per 1.3 m of travel.
+      let budget = (this.due.get(c.index) ?? 0) + (ground && !far ? dt * (c.speed * (c.index ? 0.85 : 0.55) + slide * 26 + (c.braking ? 14 : 0)) : 0);
+      while (budget >= 1) {
+        budget--;
+        const w = W[W.length - 1 - (Math.random() < 0.5 ? 0 : 1)];
+        V.set(w.x + rnd(0.2), 0.12, w.z - 0.3).applyQuaternion(c.quat).add(c.pos);
+        const k = Math.min(1, c.speed / 40);
+        if (c.wet > 0.3) {
+          this.particles.spawn(Puff.Spray, V.x, V.y, V.z, c.vel.x * 0.45 + rnd(3), 2 + Math.random() * 5 * k, c.vel.z * 0.45 + rnd(3), 0.35 + Math.random() * 0.45, 0.07, 0.34);
+          this.particles.spawn(Puff.Spray, V.x, V.y, V.z, c.vel.x * 0.3 + rnd(4), 1 + Math.random() * 6 * k, c.vel.z * 0.3 + rnd(4), 0.3 + Math.random() * 0.5, 0.05, 0.2);
+        } else {
+          const s = 0.5 + k * 0.7 + slide * 0.7;
+          this.particles.spawn(Puff.Dust, V.x, V.y + 0.1, V.z, c.vel.x * 0.24 + rnd(1.6), 0.7 + Math.random() * 1.5, c.vel.z * 0.24 + rnd(1.6), 0.9 + Math.random() * 1.3 + slide * 0.5, 0.2, 0.75 + s * (0.7 + 0.8 * Math.random()));
+        }
+      }
+      this.due.set(c.index, budget);
+
+      W.forEach((w, i) => {
+        const cut = ground && c.wet < 0.3 && c.speed > 7 && Math.abs(c.pos.y - this.terrain.height(c.pos.x, c.pos.z)) < 0.4 ? Math.max(slide * (w.z < 0 ? 1 : 0.4) - 0.22, c.braking ? 0.35 : 0, c.controls.drift ? 0.4 : 0) : 0;
+        if (cut <= 0 || far) { this.skids.mark(c.index * 8 + i, 0, 0, 0, 0, 0, 0, 0); return; }
+        V.set(w.x, 0, w.z).applyQuaternion(c.quat).add(c.pos);
+        this.skids.mark(c.index * 8 + i, V.x, this.terrain.height(V.x, V.z) + 0.03, V.z, c.vel.x, c.vel.z, w.w * 0.42, Math.min(1, cut));
+      });
+
+      if (!far) for (const e of c.spec.exhausts) {
+        const p = c.boosting ? dt * 55 : dt * (c.controls.throttle > 0 ? 7 : 2);
+        if (Math.random() > p) continue;
+        V.set(...e.p).applyQuaternion(c.quat).add(c.pos);
+        D.set(...e.d).applyQuaternion(c.quat).multiplyScalar(c.boosting ? 9 : 2);
+        if (c.boosting) this.particles.spawn(Puff.Fire, V.x, V.y, V.z, c.vel.x * 0.82 + D.x + rnd(0.8), c.vel.y + D.y + rnd(0.6), c.vel.z * 0.82 + D.z + rnd(0.8), 0.13 + Math.random() * 0.16, 0.13, 0.03);
+        else this.particles.spawn(Puff.Smoke, V.x, V.y, V.z, c.vel.x * 0.5 + D.x, D.y + 0.5, c.vel.z * 0.5 + D.z, 0.35 + Math.random() * 0.4, 0.05, 0.36);
+      }
+    }
+  }
+
+  burst(c: Car, strength: number) {
+    for (let i = 0; i < 6 + strength * 18; i++)
+      this.particles.spawn(Puff.Spark, c.pos.x + c.fx * 1.6 + rnd(0.8), c.pos.y + 0.6 + rnd(0.3), c.pos.z + c.fz * 1.6 + rnd(0.8), c.vel.x * 0.6 + rnd(6), 2 + Math.random() * 5, c.vel.z * 0.6 + rnd(6), 0.25 + Math.random() * 0.4, 0.045, 0.01);
+    this.cloud(c, 0.4 + strength);
+  }
+  cloud(c: Car, strength: number) {
+    for (let i = 0; i < 5 + strength * 12; i++)
+      this.particles.spawn(Puff.Dust, c.pos.x + rnd(1.3), c.pos.y + 0.2, c.pos.z + rnd(1.8), c.vel.x * 0.4 + rnd(3.4), 0.6 + Math.random() * 1.8, c.vel.z * 0.4 + rnd(3.4), 0.9 + Math.random(), 0.4, 1.6 + Math.random() * strength);
+  }
+  splash(c: Car, strength: number) {
+    for (let i = 0; i < 24 + strength * 50; i++) {
+      const k = Math.random() < 0.5 ? -1 : 1;
+      this.particles.spawn(Puff.Spray, c.pos.x + c.fz * k * 0.9, c.pos.y + 0.1, c.pos.z - c.fx * k * 0.9, c.vel.x * 0.6 + c.fz * k * (2 + Math.random() * 5), 2 + Math.random() * 7 * strength, c.vel.z * 0.6 - c.fx * k * (2 + Math.random() * 5), 0.4 + Math.random() * 0.6, 0.08, 0.42);
+    }
+  }
+  clear() { this.particles.clear(); this.skids.clear(); this.due.clear(); }
+}
