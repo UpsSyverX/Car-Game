@@ -1,7 +1,7 @@
 // Deterministic screenshots: node tools/shot.cjs <outDir> <scene[,scene]> [tech=all|none|id,id] [preset] [WxH]
 const { chromium } = require('playwright');
 const { spawn } = require('node:child_process');
-const [, , out = 'docs/shots', scenes = 'start', tech = 'all', preset = 'high', size = '1280x720'] = process.argv;
+const [, , out = 'shots', scenes = 'start', tech = 'all', preset = 'high', size = '1280x720'] = process.argv;
 const [w, h] = size.split('x').map(Number);
 (async () => {
   const port = Number(process.env.PORT) || 5200 + Math.floor(Math.random() * 500); // PORT: use a server that is already running

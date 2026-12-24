@@ -2,11 +2,11 @@
 // node tools/play.cjs <outDir> [preset] [WxH] [drawEvery]
 const { chromium } = require('playwright');
 const { spawn } = require('node:child_process');
-const [, , out = 'docs/shots', preset = 'low', size = '480x270', every = '40'] = process.argv;
+const [, , out = 'shots', preset = 'low', size = '480x270', every = '40'] = process.argv;
 const [w, h] = size.split('x').map(Number);
 (async () => {
-  const port = 5200 + Math.floor(Math.random() * 500);
-  const srv = spawn('node_modules/.bin/vite', ['--port', String(port), '--strictPort'], { stdio: 'ignore' });
+  const port = Number(process.env.PORT) || 5200 + Math.floor(Math.random() * 500);
+  const srv = process.env.PORT ? null : spawn('node_modules/.bin/vite', ['--port', String(port), '--strictPort'], { stdio: 'ignore' });
   const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required'] });
   let bad = 0, paused = false;
   try {
@@ -54,14 +54,14 @@ const [w, h] = size.split('x').map(Number);
       if (s.results) { console.log('finished at', s.time.toFixed(1), 'position', s.pos); break; }
       if (Date.now() - t0 > 400000) throw new Error('timeout');
     }
-    await p.evaluate(() => { window.game.pipeline.render = window.draw; window.game.frame(1 / 60); });
-    
+    // Let the others finish too, so the table fills up.
+    await p.evaluate(() => { game.pipeline.render = () => {}; for (let i = 0; i < 1500; i++) game.frame(1 / 60); game.pipeline.render = window.draw; game.frame(1 / 60); });
     await p.screenshot({ path: out + '/play_results.png' });
     console.log(await p.evaluate(() => document.querySelector('.results').innerText));
     console.log('wall', ((Date.now() - t0) / 1000).toFixed(0) + 's');
     await p.click('text=Race again');
-    await p.evaluate(() => { for (let i = 0; i < 300; i++) window.game.frame(1 / 60); });
+    await p.evaluate(() => { game.pipeline.render = () => {}; for (let i = 0; i < 300; i++) game.frame(1 / 60); });
     console.log('restart ->', await p.evaluate(() => window.game.mode + ' ' + window.game.race.time.toFixed(1)));
-  } finally { await b.close(); srv.kill(); }
+  } finally { await b.close(); srv?.kill(); }
   console.log(bad ? `${bad} console problems` : 'console clean');
 })();

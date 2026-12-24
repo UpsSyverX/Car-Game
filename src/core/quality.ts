@@ -44,7 +44,7 @@ export class AutoQuality {
 
   /** Call once per rendered frame with the real frame time. */
   sample(dt: number) {
-    if (dt > 0.5) return;
+    if (dt > 3) return; // the tab was asleep
     this.acc += dt; this.frames++;
     if (this.acc < 1.5) return;
     const fps = this.frames / this.acc;

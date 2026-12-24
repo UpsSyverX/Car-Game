@@ -1,4 +1,4 @@
-import type { BufferGeometry } from 'three';
+import { BoxGeometry, type BufferGeometry } from 'three';
 import { Builder, F, finish, type Finish } from './kit';
 
 type V3 = [number, number, number];
@@ -57,10 +57,15 @@ function driver(b: Builder, [x, y, z]: V3, suit = 0x5a4632, helmet = 0xcfa94a) {
 
 /** Bent sheet over a wheel. */
 function fender(b: Builder, f: Finish, x: number, z: number, r: number, w: number, from = 0.15, to = 2.6, n = 6) {
-  for (let i = 0; i < n; i++) {
-    const a = from + ((i + 0.5) / n) * (to - from), len = ((to - from) / n) * r * 1.24;
-    b.box(f, [w, 0.035, len], [x, r * 0.86 + Math.sin(a) * r, z + Math.cos(a) * r], [Math.PI / 2 - a, 0, 0], 0.012);
+  const g = new BoxGeometry(w, 0.035, 1, 1, 1, n * 2), p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const a = from + (p.getZ(i) + 0.5) * (to - from), k = r + p.getY(i);
+    p.setXYZ(i, p.getX(i), Math.sin(a) * k, Math.cos(a) * k);
   }
+  g.computeVertexNormals();
+  g.index!.array.reverse(); // bending runs front to back, which turns the faces inside out
+  g.computeVertexNormals();
+  b.add(g, f, [x, r * 0.86, z]);
 }
 
 const lamp = (b: Builder, p: V3, r = 0.11) =>

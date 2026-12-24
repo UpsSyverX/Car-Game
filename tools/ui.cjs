@@ -1,6 +1,6 @@
 // Drives the interface with real input: node tools/ui.cjs <outDir> [lab|touch|presets]. Needs PORT of a running dev server.
 const { chromium, devices } = require('playwright');
-const [, , out = 'docs/shots', only = 'lab,touch,presets'] = process.argv;
+const [, , out = 'shots', only = 'lab,touch,presets'] = process.argv;
 const url = `http://localhost:${process.env.PORT || 5173}/?manual`;
 let bad = 0;
 const ok = (name, v, extra = '') => { if (!v) bad++; console.log(v ? 'ok  ' : 'FAIL', name, extra); };

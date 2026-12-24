@@ -26,7 +26,7 @@ A six-car, three-lap desert canyon race. Three.js + Vite + TypeScript, zero exte
     src/gfx/materials.ts     surface materials that splice in the technique modules
     src/gfx/pipeline.ts      pass order, wipe
     src/gfx/01-noise.ts ... 11-aces.ts   one module per technique
-    tools/                   headless screenshot + race simulation scripts
+    tools/                   headless races, screenshots, interface and frame rate checks
 
 ## Order of work
 1. Flat game: track, driving, AI, laps, HUD, menus, sound.
