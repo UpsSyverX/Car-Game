@@ -45,8 +45,8 @@ export class Flames {
           if (vHeat < 0.02 || scene < vZ - 0.03) discard;
           float a = pow(1.0 - vL, 1.3) * vHeat;
           // Blue core at the pipe, orange tongue behind it.
-          vec3 c = mix(vec3(0.35, 0.6, 1.0), vec3(1.0, 0.42, 0.08), smoothstep(0.02, 0.32, vL));
-          if (uTBloom > 0.5) gl_FragColor = vec4(c * a * (0.35 + vEdge) * mix(16.0, 9.0, vL), 0.0);
+          vec3 c = mix(vec3(0.35, 0.6, 1.0), vec3(1.0, 0.34, 0.06), smoothstep(0.02, 0.32, vL));
+          if (uTBloom > 0.5) gl_FragColor = vec4(c * a * (0.2 + vEdge * vEdge) * mix(4.0, 6.0, vL), 0.0);
           else gl_FragColor = vec4(c, 1.0) * step(0.18, a) * 0.95;
         }`,
     });

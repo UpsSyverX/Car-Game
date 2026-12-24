@@ -8,6 +8,7 @@ import { AO_COMPOSITE, DEPTH_GLSL, depthUniforms, Gtao, setCameraUniforms } from
 import type { SunShadows } from './05-shadows';
 import type { PlanarReflection } from './07-planar';
 import { FOG_COMPOSITE, FOG_GLSL, VolumetricFog } from './09-fog';
+import { Bloom } from './10-bloom';
 import { applyTech, commonUniforms, COMMON_GLSL, U, type TechState } from './tech';
 
 export const PASS_VERT = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 1.0, 1.0); }';
@@ -26,10 +27,10 @@ export class Pipeline {
   private readonly quad = new FullScreenQuad();
   private preset!: Preset;
   private w = 1; private h = 1;
-  readonly speedBlur = { value: 0 };
 
   private readonly gtao = new Gtao();
   private readonly fog = new VolumetricFog();
+  private readonly bloom = new Bloom();
   private readonly composite = passMaterial({
     tScene: { value: null }, tAo: { value: this.gtao.target.texture }, uAoOn: { value: 0 },
     tFog: { value: this.fog.target.texture }, uFogOn: { value: 0 }, ...depthUniforms(), ...this.fog.camera,
@@ -42,10 +43,14 @@ export class Pipeline {
       ${FOG_COMPOSITE}
       gl_FragColor = vec4(col, 1.0);
     }`);
-  private readonly output = passMaterial({ tHdr: { value: null } }, /* glsl */ `
-    uniform sampler2D tHdr;
+  private readonly output = passMaterial({ tHdr: { value: null }, tBloom: { value: null } }, /* glsl */ `
+    uniform sampler2D tHdr, tBloom;
     vec3 toSRGB(vec3 c) { c = clamp(c, 0.0, 1.0); return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); }
-    void main() { gl_FragColor = vec4(toSRGB(texture2D(tHdr, vUv).rgb), 1.0); }`);
+    void main() {
+      vec3 col = texture2D(tHdr, vUv).rgb;
+      if (uTBloom > 0.5) col += texture2D(tBloom, vUv).rgb * 0.13;
+      gl_FragColor = vec4(toSRGB(col), 1.0);
+    }`);
 
   constructor(private readonly renderer: WebGLRenderer, private readonly shadows: SunShadows, private readonly planar: PlanarReflection) {}
 
@@ -58,6 +63,7 @@ export class Pipeline {
     this.sceneRT = new WebGLRenderTarget(1, 1, { type: HalfFloatType, format: RGBAFormat, samples: p.msaa, depthTexture });
     this.gtao.configure(p);
     this.fog.configure(p);
+    this.bloom.configure(p.bloomLevels);
     this.planar.configure(p.reflection);
     this.resize(this.w, this.h);
   }
@@ -69,6 +75,7 @@ export class Pipeline {
     this.comp.setSize(this.w, this.h);
     this.gtao.resize(this.w, this.h);
     this.fog.resize(this.w, this.h);
+    this.bloom.resize(this.w, this.h);
     this.planar.resize(this.w, this.h);
     U.uRes.value.set(this.w, this.h);
   }
@@ -116,6 +123,8 @@ export class Pipeline {
     r.setRenderTarget(this.comp);
     r.render(f.fx, f.camera);
 
+    if (t.bloom) this.bloom.render(this.pass, this.comp.texture, this.w, this.h);
+    this.output.uniforms.tBloom.value = this.bloom.texture;
     this.output.uniforms.tHdr.value = this.comp.texture;
     if (slice) {
       const pr = r.getPixelRatio(), h = r.domElement.height;

@@ -99,7 +99,7 @@ export function surface(kind: Kind, opt: SurfaceOptions = {}): MeshStandardMater
         vec3 wNor = normalize((vec4(normal, 0.0) * viewMatrix).xyz);
         vec3 wView = normalize(cameraPosition - vWPos);
         if (uTRough < 0.5) outgoingLight = toonLight(base, reflectedLight.directDiffuse, wNor);
-        if (glow > 0.0) outgoingLight = mix(outgoingLight, base * (uTBloom > 0.5 ? 9.0 : 1.0), clamp(glow, 0.0, 1.0));
+        if (glow > 0.0) outgoingLight = mix(outgoingLight, base * (uTBloom > 0.5 ? 17.0 : 1.0), clamp(glow, 0.0, 1.0));
         ${slot('final', kind)}
         #include <opaque_fragment>`)
       .replace('#include <tonemapping_fragment>', '')

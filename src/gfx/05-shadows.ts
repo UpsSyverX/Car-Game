@@ -104,12 +104,13 @@ export const shadowModule: SurfaceModule = {
   pars: /* glsl */ `
     ${SUN_VIS_GLSL}
     float farShadow(vec3 p) {
-      float s = 0.0, a = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) * 6.2831853;
-      vec3 r = normalize(cross(vec3(0.0, 1.0, 0.0), uSunDir)), u = cross(uSunDir, r);
-      for (int i = 0; i < 4; i++) {
-        float t = a + float(i) * 2.4, k = 0.75 * sqrt((float(i) + 0.5) / 4.0);
-        s += sunTap(p + (r * cos(t) + u * sin(t)) * k, 3.2);
-      }
+      // Four bilinear taps 1.3 texels apart add up to a smooth tent, with no dither to show in wide borders.
+      vec3 c = (uSunMatrix * vec4(p, 1.0)).xyz;
+      if (c.x < 0.0 || c.x > 1.0 || c.y < 0.0 || c.y > 1.0) return 1.0;
+      c.z -= 3.2 / 3399.0;
+      vec2 o = vec2(0.65) / 2048.0; o.y *= 1.8;
+      float s = texture(uSunMap, c + vec3(o, 0.0)) + texture(uSunMap, c + vec3(-o, 0.0))
+        + texture(uSunMap, c + vec3(o.x, -o.y, 0.0)) + texture(uSunMap, c + vec3(-o.x, o.y, 0.0));
       return s * 0.25;
     }`,
   slots: {
