@@ -2,6 +2,7 @@ import { BufferAttribute, BufferGeometry, Group, IcosahedronGeometry, InstancedM
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { fbm3, mod, noise3, rng } from '../core/math';
 import { Builder, F, finish } from '../vehicles/kit';
+import { grassTuft } from './scenery';
 import type { Terrain } from './terrain';
 import type { Rock, Track } from './track';
 
@@ -80,7 +81,7 @@ function gate(width: number): BufferGeometry {
 
 export interface Props { group: Group; boulders: { mesh: InstancedMesh; full: BufferGeometry; light: BufferGeometry }[]; debris: InstancedMesh[]; debrisCounts: number[]; posts: { x: number; z: number; y: number; r: number }[] }
 
-export function buildProps(track: Track, terrain: Terrain, rocks: Rock[], rockMat: Material, solidMat: Material): Props {
+export function buildProps(track: Track, terrain: Terrain, rocks: Rock[], rockMat: Material, solidMat: Material, leafMat: Material): Props {
   const group = new Group(), R = rng(21), L = track.length;
   const variants = [0, 1, 2, 3].map((i) => boulder(i + 1, 5));
   const light = [0, 1, 2, 3].map((i) => boulder(i + 1, 2)), boulders: Props['boulders'] = [];
@@ -130,6 +131,23 @@ export function buildProps(track: Track, terrain: Terrain, rocks: Rock[], rockMa
     }
     bushes.castShadow = true;
     for (const m of [stones, bushes]) { m.receiveShadow = true; m.computeBoundingSphere(); debris.push(m); debrisCounts.push(m.count); group.add(m); }
+  }
+
+  // Grass along the edge of the road, thickest where the eye passes closest.
+  if (track.def.biome >= 2) {
+    const wild = track.def.biome === 2, tuft = grassTuft(wild ? 1.4 : 0.6, wild ? [0x4a8a2c, 0x639c38, 0x387826] : [0x62902f, 0x73a03a, 0x557f2a], !wild), parts = Math.round(L / 90), each = wild ? 560 : 900;
+    for (let k = 0; k < parts; k++) {
+      const m = new InstancedMesh(tuft, leafMat, each);
+      for (let i = 0; i < each; i++) {
+        const s = ((k + R()) / parts) * L, side = R() < 0.5 ? -1 : 1, from = wild ? 6.2 : 9.3;
+        track.at(s, side * (from + R() ** (wild ? 1.8 : 1.4) * 15), P);
+        P.y = terrain.ground(P.x, P.z) - 0.03;
+        const r = P.y < 0.2 ? 0 : 0.7 + R() * 0.9;
+        m.setMatrixAt(i, M.compose(P, Q.setFromAxisAngle(UP, R() * 6.28), S.set(r, r, r)));
+      }
+      m.receiveShadow = true; m.computeBoundingSphere();
+      debris.push(m); debrisCounts.push(each); group.add(m);
+    }
   }
 
   // Direction boards on the outside of the sharper corners, tyre stacks on the inside.

@@ -44,8 +44,8 @@ export class Pipeline {
       ${FOG_COMPOSITE}
       gl_FragColor = vec4(col, 1.0);
     }`);
-  private readonly output = passMaterial({ tHdr: { value: null }, tBloom: { value: null }, uRes: U.uRes, uFxaa: { value: 0 } }, /* glsl */ `
-    uniform sampler2D tHdr, tBloom; uniform vec2 uRes; uniform float uFxaa;
+  private readonly output = passMaterial({ tHdr: { value: null }, tBloom: { value: null }, uRes: U.uRes, uFxaa: { value: 0 }, uSharp: { value: 0 } }, /* glsl */ `
+    uniform sampler2D tHdr, tBloom; uniform vec2 uRes; uniform float uFxaa, uSharp;
     ${ACES_GLSL}
     vec3 tap(vec2 o) { return min(texture2D(tHdr, vUv + o / uRes).rgb, vec3(8.0)); }
     float luma(vec3 c) { float l = dot(c, vec3(0.3, 0.59, 0.11)); return sqrt(l / (1.0 + l)); }
@@ -60,9 +60,18 @@ export class Pipeline {
       float l = luma(b);
       return l < lo || l > hi ? a : b;
     }
+    vec3 fold(vec3 c) { return c / (1.0 + max(c.r, max(c.g, c.b))); }
+    // Scaled up to a denser screen: sharpen against the four neighbours, but never past their range, so nothing rings.
+    vec3 sharpen(vec3 c) {
+      vec3 m = fold(c), n = fold(tap(vec2(0.0, 1.0))), s = fold(tap(vec2(0.0, -1.0))), e = fold(tap(vec2(1.0, 0.0))), w = fold(tap(vec2(-1.0, 0.0)));
+      vec3 lo = min(m, min(min(n, s), min(e, w))), hi = max(m, max(max(n, s), max(e, w)));
+      m = clamp(m + (m - (n + s + e + w) * 0.25) * uSharp, lo, hi);
+      return m / max(1.0 - max(m.r, max(m.g, m.b)), 0.02);
+    }
     void main() {
       vec3 col = texture2D(tHdr, vUv).rgb;
       if (uFxaa > 0.5) col = fxaa(col);
+      else if (uSharp > 0.0 && max(col.r, max(col.g, col.b)) < 6.0) col = sharpen(col);
       if (uTBloom > 0.5) col += texture2D(tBloom, vUv).rgb * 0.13;
       if (uTAces > 0.5) col = aces(col);
       gl_FragColor = vec4(toSRGB(col) + dither(gl_FragCoord.xy), 1.0);
@@ -85,6 +94,7 @@ export class Pipeline {
     this.sceneRT = new WebGLRenderTarget(1, 1, { ...(p.lite ? this.compact() : { type: HalfFloatType, format: RGBAFormat }), samples: p.msaa, ...(depthTexture ? { depthTexture } : { depthBuffer: true }) });
     U.uDirect.value = +p.lite;
     this.output.uniforms.uFxaa.value = +(p.msaa === 0);
+    this.output.uniforms.uSharp.value = p.lite && p.msaa ? 0.9 : 0;
     this.gtao.configure(p);
     this.fog.configure(p);
     this.bloom.configure(p.bloomLevels, p.lite);

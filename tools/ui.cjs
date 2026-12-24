@@ -1,6 +1,6 @@
-// Drives the interface with real input: node tools/ui.cjs <outDir> [lab|touch|presets]. Needs PORT of a running dev server.
+// Drives the interface with real input: node tools/ui.cjs <outDir> [lab|touch|zoom|presets]. Needs PORT of a running dev server.
 const { chromium, devices } = require('playwright');
-const [, , out = 'shots', only = 'lab,touch,presets'] = process.argv;
+const [, , out = 'shots', only = 'lab,touch,zoom,presets'] = process.argv;
 const url = `http://localhost:${process.env.PORT || 5173}/?manual`;
 let bad = 0;
 const ok = (name, v, extra = '') => { if (!v) bad++; console.log(v ? 'ok  ' : 'FAIL', name, extra); };
@@ -54,7 +54,7 @@ const tests = {
     const { deviceScaleFactor, viewport, screen, ...ph } = devices['iPhone 13'];
     const pt = (x, y, id) => ({ x, y, id });
     // Sideways with browser bars, then upright: there the game must lie on its side and steer along the long edge.
-    for (const [name, w, h] of [['wide', 750, 330], ['upright', 390, 664]]) {
+    for (const [name, w, h] of [['wide', 750, 330], ['safari', 728, 243], ['upright', 390, 664]]) {
       const p = await open(b, { ...ph, viewport: { width: w, height: h }, deviceScaleFactor: 2 }), up = h > w;
       await p.evaluate(() => game.setQuality('low')); await frames(p, 2);
       ok(name + ': no sound before a tap', await p.evaluate(() => !game.audio.running));
@@ -69,18 +69,20 @@ const tests = {
       const c = await p.context().newCDPSession(p), touch = (type, touchPoints) => c.send('Input.dispatchTouchEvent', { type, touchPoints });
       const d = await p.locator('.t-drift').boundingBox(), D = pt(d.x + d.width / 2, d.y + d.height / 2, 2);
       // The round stick also drives: up is gas, down brakes and then reverses. [right, down] in the driver's view.
-      const o = up ? [150, 120] : [120, 200], P = (x, y) => (up ? pt(o[0] - y, o[1] + x, 1) : pt(o[0] + x, o[1] + y, 1));
+      const o = await p.evaluate(() => { const a = document.querySelector('.stick').getBoundingClientRect(); window.stickAt = [a.left, a.top].join(); return [a.left + a.width / 2, a.top + a.height / 2]; }), P = (x, y) => (up ? pt(o[0] - y, o[1] + x, 1) : pt(o[0] + x, o[1] + y, 1));
       // Browsers hand over finger moves with the next frame.
       const settle = () => p.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
       const read = () => p.evaluate(() => { const c = game.cars[0].controls; return { steer: c.steer, gas: c.throttle, brake: c.brake, drift: c.drift, v: game.cars[0].forward }; });
       const hold = async (x, y, n = 3) => { await touch('touchMove', [P(x, y)]); await settle(); await frames(p, n); return read(); };
       await touch('touchStart', [P(0, 0)]);
       let r = await hold(0, -50, 90); ok(name + ': round, up = gas', r.gas === 1 && r.brake === 0 && Math.abs(r.steer) < 0.1 && r.v > 15, r.v.toFixed(0) + ' m/s');
+      ok(name + ': the stick stays where it is', await p.evaluate(() => { const a = document.querySelector('.stick').getBoundingClientRect(); return [a.left, a.top].join() === window.stickAt; }));
+      if (!up) { r = await hold(0, -h * 0.5); ok(name + ': far above it is still gas', r.gas === 1 && r.brake === 0); r = await hold(0, 4); ok(name + ': no brake before the middle', r.brake === 0); }
       r = await hold(40, -40); ok(name + ': round, up right = gas and right', r.gas > 0.9 && r.steer > 0.5);
       await p.screenshot({ path: `${out}/phone_${name}_race.png` });
       r = await hold(-50, 0); ok(name + ': round, left = left with some gas', r.steer < -0.8 && r.gas > 0.4);
-      r = await hold(0, 60, 5); ok(name + ': round, down = brake', r.brake === 1 && r.gas === 0);
-      r = await hold(0, 60, 260); ok(name + ': round, still down = reverse', r.v < -2, r.v.toFixed(1) + ' m/s');
+      r = await hold(0, 36, 5); ok(name + ': round, down = brake', r.brake === 1 && r.gas === 0);
+      r = await hold(0, 36, 260); ok(name + ': round, still down = reverse', r.v < -2, r.v.toFixed(1) + ' m/s');
       await touch('touchEnd', []); await frames(p, 2); r = await read(); ok(name + ': release', !r.steer && !r.gas && !r.brake);
       await p.tap('.t-pause'); await p.tap('text=Slider, auto gas >> visible=true'); await p.tap('text=Resume'); await frames(p, 60);
       ok(name + ': slider picked and saved', await p.evaluate(() => game.input.touch.mode === 'slider' && localStorage.getItem('rustline.stick') === 'slider'));
@@ -96,6 +98,21 @@ const tests = {
       await p.screenshot({ path: `${out}/phone_${name}_pause.png` });
       await p.tap('text=Graphics Lab >> visible=true'); await frames(p, 1);
       await p.screenshot({ path: `${out}/phone_${name}_lab.png` });
+      await p.context().close();
+    }
+  },
+  // Safari zooms and shifts the page by itself; the game must stay on the visible part and fill it.
+  async zoom(b) {
+    const { deviceScaleFactor, viewport, screen, ...ph } = devices['iPhone 13'];
+    for (const [name, w, h] of [['wide', 874, 292], ['upright', 402, 698]]) {
+      const p = await open(b, { ...ph, viewport: { width: w, height: h }, deviceScaleFactor: 1 }), c = await p.context().newCDPSession(p);
+      // Safari ignores the zoom limits a page asks for; make this browser ignore them too.
+      await p.evaluate(() => { document.querySelector('meta[name=viewport]').content = 'width=device-width, initial-scale=1, viewport-fit=cover'; game.setQuality('low'); game.startRace(); });
+      const fits = async (what) => { await frames(p, 20); const r = await p.evaluate(() => { const a = document.querySelector('#app').getBoundingClientRect(), v = visualViewport; return { d: Math.max(Math.abs(a.left - v.offsetLeft), Math.abs(a.top - v.offsetTop), Math.abs(a.right - v.offsetLeft - v.width), Math.abs(a.bottom - v.offsetTop - v.height)), s: v.scale, w: a.width, h: a.height }; }); ok(`${name}: fills the screen ${what}`, r.d < 2 && (what !== 'zoomed in' || r.s > 1.2), `off by ${r.d.toFixed(1)} px at zoom ${r.s.toFixed(2)}, ${r.w.toFixed(0)}x${r.h.toFixed(0)}`); };
+      await fits('at first');
+      await c.send('Emulation.setPageScaleFactor', { pageScaleFactor: 1.25 }); await p.waitForTimeout(200); await fits('zoomed in');
+      await c.send('Emulation.setPageScaleFactor', { pageScaleFactor: 1 }); await p.waitForTimeout(200); await fits('zoomed back');
+      await p.evaluate(() => { window.addEventListener('resize', (e) => e.stopImmediatePropagation(), true); }); await p.setViewportSize({ width: h, height: w }); await p.waitForTimeout(200); await fits('turned without notice');
       await p.context().close();
     }
   },

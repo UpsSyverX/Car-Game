@@ -113,7 +113,8 @@ export const shadowModule: SurfaceModule = {
       if (c.x < 0.0 || c.x > 1.0 || c.y < 0.0 || c.y > 1.0) return 1.0;
       c.z -= 3.2 / 3399.0;
       #ifdef LITE
-        return texture(uSunMap, c);
+        vec2 h = vec2(0.5, 0.9) / 2048.0;
+        return 0.5 * (texture(uSunMap, c + vec3(h, 0.0)) + texture(uSunMap, c - vec3(h, 0.0)));
       #endif
       vec2 o = vec2(0.65) / 2048.0; o.y *= 1.8;
       float s = texture(uSunMap, c + vec3(o, 0.0)) + texture(uSunMap, c + vec3(-o, 0.0))

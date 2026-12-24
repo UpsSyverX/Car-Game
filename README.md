@@ -74,6 +74,10 @@ Players only meet if they open the game at the same address.
 
 Each machine drives its own car and keeps its own time; the leader's machine also drives the computer cars. Nobody checks the times that others report, so this is for playing with people you trust. The code is in `src/net/`.
 
+## On a phone
+
+Hold it sideways. The stick stays in its place at the lower left; a thumb anywhere on the left half steers it, so sliding up the screen still means gas and only below its middle does the car brake. In Safari, **Share, Add to Home Screen** opens the game without the browser's bars, which gives it much more room.
+
 ## Graphics
 
 **G** opens the Graphics Lab, with a switch for each technique plus All off and All on. **V** starts demo mode: the car drives itself and the techniques come on one by one, every three seconds, behind a vertical wipe.
@@ -109,9 +113,20 @@ Each technique is its own file in `src/gfx/`:
 | Peak draw calls, Rust Canyon | 192 | 401 | 403 |
 | Peak triangles, Rust Canyon | 0.4 M | 1.1 M | 1.2 M |
 
-High renders up to 1.5x on high-density screens. Low is built for phones: it draws the scene and effects into one target, uses shorter shaders and lighter models, and adds fog in the surface shaders.
+High renders up to 1.5x on high-density screens. Low draws the scene and effects into one target, uses shorter shaders and lighter models, and adds fog in the surface shaders.
 
-**Auto** (the default) uses Low on touch devices and adjusts the resolution. Phones that still cannot keep up get a lighter step below Low, without bloom and rim light. Elsewhere it starts on Medium or High, then changes resolution and preset until the game holds 60 fps. A preset picked by hand on a phone keeps its look but gives up resolution when it would stutter. Auto measures only while driving, and gives the resolution back if a battery saver holds the page at 30 fps.
+Phones have their own versions of all levels, built on that short path. The time saved goes into pixels:
+
+| Phone | Low | Medium | High |
+|---|---|---|---|
+| Rendered on an iPhone 16 Pro (874 x 402 points) | 1136 x 523 | 1530 x 704 | 1967 x 905 |
+| Antialiasing | 4x MSAA | 4x MSAA | 4x MSAA |
+| Shadow map | 1024 | 1024 | 1536 |
+| Water | rim and sky | rim and sky | mirror at 35% size |
+
+The last pass sharpens while it scales up to the screen. Soft contact shadows and darker undersides stand in for ambient occlusion.
+
+**Auto** (the default) starts on Medium on phones and on Medium or High elsewhere, then changes resolution and level until the game holds 60 fps. Old phones can drop to a step below Low, without bloom and rim light. A level picked by hand on a phone keeps its look but gives up resolution when it would stutter. Auto measures only while driving, and gives the resolution back if a battery saver holds the page at 30 fps.
 
 ### Frame rate
 
@@ -139,4 +154,5 @@ These need [Playwright](https://playwright.dev), which is not a dependency of th
 | `PORT=5173 node tools/ui.cjs <dir>` | Checks the Lab, demo mode, gamepad, touch and presets against a running dev server |
 | `node tools/multi.cjs <dir> <relay, p2p or p2p-blocked>` | A group race between three browsers over the relay, directly, or with two of them cut off from each other |
 | `node tools/fps.cjs` | Frame rate of each preset |
+| `PORT=5173 node tools/phone.cjs <dir> <preset> <map:lap fraction>` | What a phone shows, at full pixel density |
 | `PORT=5173 node tools/cost.cjs <preset>` | Drawing cost on a phone-sized screen, to compare two versions of the code |

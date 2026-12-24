@@ -42,7 +42,7 @@ vec2 cells(vec2 uv, float per, float seed) {
 export function bakeTexture(renderer: WebGLRenderer, size: number, body: string, height = size, uniforms: Record<string, IUniform> = {}): Texture {
   const rt = new WebGLRenderTarget(size, height, {
     type: UnsignedByteType, format: RGBAFormat, depthBuffer: false, generateMipmaps: true,
-    minFilter: LinearMipmapLinearFilter, magFilter: LinearFilter, wrapS: RepeatWrapping, wrapT: RepeatWrapping, anisotropy: matchMedia('(pointer: coarse)').matches ? 2 : 8,
+    minFilter: LinearMipmapLinearFilter, magFilter: LinearFilter, wrapS: RepeatWrapping, wrapT: RepeatWrapping, anisotropy: matchMedia('(pointer: coarse)').matches ? 4 : 8,
   });
   const m = passMaterial(uniforms, `${TILE_NOISE_GLSL}\n${body}\nvoid main() { gl_FragColor = bake(vUv); }`);
   const q = new FullScreenQuad(m);

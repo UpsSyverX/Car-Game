@@ -104,6 +104,9 @@ export const noiseModule: SurfaceModule = {
           wetness = smoothstep(0.42, 0.06, vWPos.y + (b.r - 0.5) * 0.3);
           base = mix(base, base * vec3(0.40, 0.34, 0.32), wetness);
           #endif
+          // Grain underfoot, only where the eye can resolve it.
+          float close = smoothstep(26.0, 5.0, viewDist);
+          base *= 1.0 + close * (texture2D(uNoise, vWPos.xz * 1.35).g - 0.5) * 0.75;
         }`,
       rock: /* glsl */ `
         if (uTNoise > 0.5) {
@@ -119,6 +122,10 @@ export const noiseModule: SurfaceModule = {
             float streak = texture2D(uNoise, vec2((sPos.x + sPos.z) * 0.047, sPos.y * 0.0045)).b;
           #endif
           base = strata(sPos, a.r - 0.5 + (b.r - 0.5) * 0.18);
+          // Thin layers shimmer in the distance; let them melt into the average there.
+          #if BIOME == 1
+            base = mix(base, vec3(0.24, 0.25, 0.28), smoothstep(200.0, 520.0, viewDist) * 0.85);
+          #endif
           base *= 0.72 + 0.56 * b.g;
           // Desert varnish: dark streaks running down the faces.
           base = mix(base, base * vec3(0.42, 0.36, 0.38), smoothstep(0.58, 0.78, streak) * (1.0 - w.y) * 0.75);
@@ -153,14 +160,16 @@ export const noiseModule: SurfaceModule = {
         }`,
       leaf: /* glsl */ `
         if (uTNoise > 0.5) {
-          vec4 n = texture2D(uNoise, vWPos.xz * 0.21 + vWPos.y * 0.17);
+          // Mapped on the two sides a crown shows, whichever the surface faces more: no stretched streaks.
+          vec3 an = abs(sNor);
+          vec2 lq = an.y > max(an.x, an.z) ? vWPos.xz : an.x > an.z ? vWPos.zy : vWPos.xy;
+          vec4 n = texture2D(uNoise, lq * 0.21), f = texture2D(uNoise, lq * 0.62 + 0.4);
           if (vMat.x > 0.0) {
-            // Clumps of leaves: dark gaps between lit tufts.
-            float tuft = texture2D(uNoise, vec2(vWPos.x + vWPos.z * 0.6, vWPos.y * 1.1 + vWPos.z * 0.5) * 0.36).b;
-            base *= (0.55 + 0.9 * n.r) * mix(0.42, 1.35, smoothstep(0.38, 0.72, tuft));
+            // Clumps of leaves: dark gaps between lit tufts, and single leaves within them.
+            base *= (0.55 + 0.9 * n.r) * mix(0.46, 1.32, smoothstep(0.36, 0.70, f.b)) * (0.62 + 0.76 * f.g);
           } else base *= 0.55 + 0.9 * n.r;
           #if BIOME == 1
-            base = mix(base, vec3(0.80, 0.86, 0.94), smoothstep(0.18, 0.55, sNor.y + (n.a - 0.5) * 0.9) * step(0.01, vMat.x) * 0.92);
+            base = mix(base, vec3(0.80, 0.86, 0.94), smoothstep(0.20, 0.42, sNor.y + (f.a - 0.5) * 0.95 + (n.a - 0.5) * 0.4) * step(0.01, vMat.x) * 0.92);
           #endif
         }`,
       flag: /* glsl */ `

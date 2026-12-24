@@ -1,4 +1,4 @@
-import { BufferAttribute, BufferGeometry, CylinderGeometry, Group, IcosahedronGeometry, InstancedMesh, Matrix4, Mesh, Quaternion, Vector3, type Material, type Object3D } from 'three';
+import { BufferAttribute, BufferGeometry, Color, CylinderGeometry, Group, IcosahedronGeometry, InstancedMesh, Matrix4, Mesh, Quaternion, Vector3, type Material, type Object3D } from 'three';
 import { noise3, rng } from '../core/math';
 import { Builder, F, finish } from '../vehicles/kit';
 import type { Solid } from './solid';
@@ -118,6 +118,37 @@ function roundTree(light: boolean, seed: number): BufferGeometry {
   return b.build();
 }
 
+/** A handful of grass blades. */
+export function grassTuft(tall: number, colors: number[], fine = false): BufferGeometry {
+  const b = new Builder(), R = rng(12);
+  for (let i = 0; i < (fine ? 10 : 7); i++) b.add(blade((fine ? 0.10 + R() * 0.12 : 0.22 + R() * 0.3) * tall, fine ? 0.022 : 0.075, (0.34 + R() * 0.3) * tall, (fine ? 0.05 : 0.16) * tall, 2).rotateY((i / 7) * 6.283 + R()), leaf(colors[i % colors.length], 0.7, 0.8 + R() * 0.25), [(R() - 0.5) * (fine ? 0.5 : 0.3), 0, (R() - 0.5) * (fine ? 0.5 : 0.3)]);
+  return b.build();
+}
+
+/** Wooded hills all round, so the land does not end in a bare line. */
+export function buildHills(track: Track, material: Material): Mesh {
+  const { cx, cz, hx, hz } = track.bounds, high = track.def.biome === 2 ? 95 : 34, pos: number[] = [], col: number[] = [], mat: number[] = [], idx: number[] = [], seg = 220, rows = 9;
+  const c = new Color(), woods = track.def.biome === 2 ? [0x2c5220, 0x3a6428] : [0x36542c, 0x6d8a45];
+  for (let a = 0; a <= seg; a++) {
+    const th = (a / seg) * Math.PI * 2, ex = Math.sin(th), ez = Math.cos(th);
+    for (let r = 0; r <= rows; r++) {
+      const u = r / rows, d = 200 + u * 620, x = cx + ex * (hx + d), z = cz + ez * (hz + d);
+      const n = 0.5 + 0.5 * noise3(ex * 2.6 + 3, ez * 2.6, u * 1.6), fine = noise3(x * 0.02, z * 0.02, 2.2), y = -6 + Math.sin(Math.min(1, u * 1.25) * Math.PI * 0.5) * high * (0.25 + 0.95 * n) + fine * high * 0.10;
+      pos.push(x, y, z);
+      // Fields and woods for England, forest only for the jungle.
+      c.set(noise3(x * 0.006, z * 0.006, 8.1) + fine * 0.3 > 0.02 ? woods[0] : woods[1]);
+      col.push(c.r, c.g, c.b); mat.push(0, 0.95, 1, 0);
+      if (a && r) { const p = (a - 1) * (rows + 1) + r - 1, q = p + rows + 1; idx.push(p, q, p + 1, p + 1, q, q + 1); }
+    }
+  }
+  const g = new BufferGeometry();
+  g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3));
+  g.setAttribute('color', new BufferAttribute(new Float32Array(col), 3));
+  g.setAttribute('aMat', new BufferAttribute(new Float32Array(mat), 4));
+  g.setIndex(idx); g.computeVertexNormals();
+  return new Mesh(g, material);
+}
+
 export function buildScenery(track: Track, terrain: Terrain, solid: Solid | null, leafMat: Material, metal: Material): Scenery {
   const group = new Group(), patches: Patch[] = [], posts: Post[] = [], casters: Object3D[] = [], crowd: Mesh[] = [], furniture: InstancedMesh[] = [], R = rng(33), biome = track.def.biome;
   const tp = { i: 0, s: 0, lat: 0 };
@@ -202,6 +233,15 @@ export function buildScenery(track: Track, terrain: Terrain, solid: Solid | null
       }
     };
     repeat(railGeo, rails, 40);
+    // Painted boards in front of the barrier, in runs along the straights.
+    const paints = [[0xf2f2ee, 0xc8252c], [0x1d3f8f, 0xf2f2ee], [0xf0b81e, 0x1c1c20], [0x1f7a4a, 0xf2f2ee]].map(([bg, fg]) => { const b = new Builder(); b.box(finish(bg, 0, 0.6), [0.06, 0.95, 3.9], [0, 0.5, 0], [0, 0, 0], 0); for (const z of [-1.2, 0, 1.2]) b.box(finish(fg, 0, 0.6), [0.08, 0.34, 0.8], [0, 0.52, z], [0.35, 0, 0], 0); return { g: b.build(), at: [] as Matrix4[] }; });
+    for (let s = 0; s < L; s += 4) for (const side of [-1, 1]) {
+      const run = Math.floor((s + (side > 0 ? 90 : 0)) / 180);
+      if ((s + (side > 0 ? 90 : 0)) % 180 > 72 || Math.abs(track.curv[track.index(s)]) > 0.004) continue;
+      track.at(s, side * 28.6, P);
+      if (clear(P.x, P.z, 27.5)) paints[run % 4].at.push(new Matrix4().compose(P.setY(terrain.height(P.x, P.z)), Q.setFromAxisAngle(UP, track.heading(s)), S.set(1, 1, 1)));
+    }
+    for (const p of paints) repeat(p.g, p.at, 20);
     repeat(tyre(0xc22a22), stacks.filter((_, i) => i % 4 < 2), 60); repeat(tyre(0xe8e8e6), stacks.filter((_, i) => i % 4 >= 2), 60);
 
     const put = (g: BufferGeometry, s: number, lat: number, turn = 0) => {

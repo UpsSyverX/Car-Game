@@ -112,7 +112,10 @@ export const fogModule: SurfaceModule = {
   slots: {
     final: `if (uMirror + uDirect > 0.5 && uTFog > 0.5) {
       vec3 rd = -wView; float a = 1.0 - exp(-fogDepth(cameraPosition * vec3(1.0, uMirror > 0.5 ? -1.0 : 1.0, 1.0), rd, distance(cameraPosition, vWPos)));
-      outgoingLight = mix(outgoingLight, fogColor(rd), a);
+      // Two looks at the sun along the way: haze in the shade of a cliff or tree stays dark.
+      float open = 1.0;
+      if (uTShadow > 0.5 && uMirror < 0.5) open = 0.5 * (sunTap(mix(cameraPosition, vWPos, 0.3), 0.0) + sunTap(mix(cameraPosition, vWPos, 0.72), 0.0));
+      outgoingLight = mix(outgoingLight, uFogLight + fogSun(rd) * 0.75 * (0.18 + 0.82 * open), a);
     }`,
   },
 };

@@ -68,6 +68,8 @@ export const roughnessModule: SurfaceModule = {
           vec3 w = triW(sNor);
           #ifdef LITE
             float smear = 0.5;
+            // No occlusion pass here: undersides see the ground, not the sky.
+            cavity *= 0.42 + 0.58 * smoothstep(-0.75, 0.35, normalize(vWNor).y);
           #else
             float smear = triplanar(uMetalMap, sPos * 0.8, w, 0.8).a;
           #endif

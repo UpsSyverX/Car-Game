@@ -3,6 +3,7 @@ import { Color, Scene, Vector3, WebGLRenderer, type Material } from 'three';
 import { GameAudio } from '../audio/audio';
 import { Input, type Action, type StickMode } from '../core/input';
 import { AutoQuality, PRESETS, type Preset, type QualityMode } from '../core/quality';
+import { ContactShadows } from '../fx/contact';
 import { Effects } from '../fx/effects';
 import { Flames } from '../fx/flames';
 import { Snowfall } from '../fx/snowfall';
@@ -50,6 +51,7 @@ export class Game {
   collisions!: Collisions;
   effects!: Effects;
   flames!: Flames;
+  private contact!: ContactShadows;
   chase!: ChaseCamera;
   readonly fxScene = new Scene();
   readonly snowfall = new Snowfall();
@@ -103,7 +105,7 @@ export class Game {
     this.look = { name: typeof l.name === 'string' ? l.name.slice(0, 16) : '', paint: pick(l.paint, PAINTS), flag: pick(l.flag, FLAGS) };
 
     // Phones start over on Auto once, because older choices predate the lighter renderer.
-    const slot = matchMedia('(pointer: coarse)').matches ? 'quality.phone' : 'quality';
+    const slot = matchMedia('(pointer: coarse)').matches ? 'quality.phone2' : 'quality';
     const saved = store.get(slot) as QualityMode | null;
     this.quality = saved && (saved === 'auto' || (saved in PRESETS && (saved as string) !== 'mini')) ? saved : 'auto';
     const setQuality = (m: QualityMode) => { store.set(slot, m); this.setQuality(m); };
@@ -130,7 +132,10 @@ export class Game {
       if (document.hidden && this.playing && !this.group) this.setPaused(true);
       this.audio.suspend(document.hidden);
     });
-    addEventListener('resize', () => this.resize());
+    addEventListener('resize', () => { if (!(document.activeElement instanceof HTMLInputElement)) this.seen = this.visible(); this.resize(); });
+    // Two thumbs on the controls are not a zoom gesture.
+    for (const e of ['gesturestart', 'gesturechange', 'dblclick']) document.addEventListener(e, (x) => x.preventDefault(), { passive: false });
+    document.addEventListener('touchmove', (e) => { if (e.touches.length > 1 && e.cancelable) e.preventDefault(); }, { passive: false });
     this.auto.onChange = () => { if (this.quality === 'auto') this.applyPreset(); };
     this.trim.onChange = () => this.resize();
     this.fxScene.add(this.snowfall.mesh);
@@ -167,7 +172,7 @@ export class Game {
     this.chase = new ChaseCamera(this.world.terrain, this.world.solid);
     if (this.preset) { const p = this.preset; this.preset = undefined!; this.usePreset(p); this.resize(); }
   }
-  private dropCars() { for (const v of this.views) v.dispose(); this.flames?.dispose(); this.views = []; }
+  private dropCars() { for (const v of this.views) v.dispose(); this.flames?.dispose(); this.contact?.dispose(); this.views = []; }
 
   /** Put a field of cars on the map. Index 0 is the person at this machine. */
   crew(racers: Racer[]) {
@@ -181,6 +186,9 @@ export class Game {
     this.flames = new Flames(this.cars);
     (this.flames.mesh.material as Material).depthTest = this.preset?.lite ?? false;
     this.fxScene.add(this.flames.mesh);
+    this.contact = new ContactShadows(this.cars);
+    this.contact.mesh.visible = this.preset?.lite ?? false;
+    world.scene.add(this.contact.mesh); world.planar.skip.push(this.contact.mesh);
     this.collisions = new Collisions(world.obstacles);
     this.race = new Race(world.track, rules.laps);
     this.race.onLap = (e) => {
@@ -443,8 +451,9 @@ this.alone = !fresh && g.players.length < 2;
     this.world.configure(p);
     this.world.shadows.configure(p);
     this.effects.particles.density = p.particles;
-    this.effects.particles.limit = p.lite ? 700 : 3000;
-    this.snowfall.amount = p.lite ? 0.35 : 1;
+    this.effects.particles.limit = p.lite ? Math.round(2000 * p.particles) : 3000;
+    this.snowfall.amount = p.lite ? p.particles : 1;
+    this.contact.mesh.visible = p.lite;
     // Without a depth texture the effects are hidden by the ordinary depth test.
     for (const m of [this.effects.particles.mesh, this.flames.mesh, this.snowfall.mesh]) (m.material as Material).depthTest = p.lite;
   }
@@ -454,12 +463,30 @@ this.alone = !fresh && g.players.length < 2;
     this.lab.setQuality(this.quality, p.off);
     this.resize();
   }
+  /** The part of the page that is really on screen. Safari moves and zooms it on its own, often without telling. */
+  private visible() {
+    const v = visualViewport;
+    return v ? { x: v.offsetLeft, y: v.offsetTop, w: Math.round(v.width), h: Math.round(v.height) } : { x: 0, y: 0, w: innerWidth, h: innerHeight };
+  }
+  private seen = this.visible();
+  private moved = 0;
+  /** Every frame: follow the visible area once it has come to rest. */
+  private fitScreen(dt: number) {
+    if (document.activeElement instanceof HTMLInputElement) return; // the keyboard covers part of it for a moment
+    const n = this.visible(), o = this.seen;
+    if (Math.abs(n.w - o.w) < 1 && Math.abs(n.h - o.h) < 1 && Math.abs(n.x - o.x) < 1 && Math.abs(n.y - o.y) < 1) { this.moved = 0; return; }
+    if ((this.moved += dt) < 0.12) return;
+    this.moved = 0; this.seen = n;
+    this.resize();
+  }
   resize() {
+    const v = this.seen;
     // A phone held upright gets the game lying on its side, so it always has the full length of the screen.
-    const turned = this.input.touch.active && innerHeight > innerWidth && innerWidth < 600;
-    const w = turned ? innerHeight : innerWidth, h = turned ? innerWidth : innerHeight, dpr = Math.min(devicePixelRatio || 1, this.preset.dpr);
+    const turned = this.input.touch.active && v.h > v.w && v.w < 600;
+    const w = turned ? v.h : v.w, h = turned ? v.w : v.h, dpr = Math.min(devicePixelRatio || 1, this.preset.dpr), css = this.app.style;
     this.app.classList.toggle('turned', turned);
-    this.app.style.width = w + 'px'; this.app.style.height = h + 'px';
+    css.width = w + 'px'; css.height = h + 'px';
+    css.left = v.x + (turned ? v.w : 0) + 'px'; css.top = v.y + 'px';
     this.input.touch.turned = turned;
     this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(w, h, false);
@@ -523,6 +550,7 @@ this.alone = !fresh && g.players.length < 2;
   /** One rendered frame. `dt` is real time in seconds. */
   frame(dt: number) {
     this.input.poll();
+    this.fitScreen(dt);
     this.sampleFps(dt);
     const step = Math.min(dt, 0.1);
     this.exchange(dt);
@@ -565,6 +593,7 @@ this.alone = !fresh && g.players.length < 2;
     this.effects.update(cars, this.eye, dt);
     this.effects.particles.flush();
     if (dt) this.flames.update(dt);
+    if (this.contact.mesh.visible) this.contact.update();
     uWakes.value.forEach((w, i) => { const c = cars[i]; if (c) w.set(c.pos.x, c.pos.z, c.wet * Math.min(1, c.speed / 18), 0); else w.set(0, 0, 0, 0); });
     for (const v of this.views) v.group.updateMatrixWorld(true);
     this.world.updateLods(cam);

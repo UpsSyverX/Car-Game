@@ -72,6 +72,12 @@ Object.assign(WATER_HOOK.uniforms, { uNoise, uGroundMap, uMirrorTex, uMirrorMatr
 WATER_HOOK.pars += /* glsl */ `
   uniform sampler2D uNoise, uMirrorTex, uGroundMap; uniform mat4 uMirrorMatrix; uniform vec4 uWakes[8];
   ${SUN_VIS_GLSL}
+  /** Sky above a dark rim of rock or trees: what still water would show if nothing is mirrored. */
+  vec3 around(vec3 r) {
+    vec3 wall = mix(uWallShade, uWall, 0.5 - 0.5 * dot(normalize(r.xz + 1e-4), normalize(uSunDir.xz))) * 0.55;
+    float rim = 0.20 + 0.16 * (texture2D(uNoise, vec2(atan(r.x, r.z) * 0.5, 0.31)).r - 0.5);
+    return mix(wall, skyGradient(r), smoothstep(rim - 0.05, rim + 0.07, r.y));
+  }
   float ripple(vec2 p) {
     float t = uTime, h = (texture2D(uNoise, p * 0.021 + t * vec2(0.012, 0.007)).a + texture2D(uNoise, p.yx * 0.047 - t * vec2(0.011, 0.016)).r - 1.0) * 0.5 + (texture2D(uNoise, p * 0.13 + t * 0.03).g - 0.5) * 0.045;
     for (int i = 0; i < 8; i++) {
@@ -88,7 +94,7 @@ const ICE = /* glsl */ `
   vec3 n = normalize(vec3((n2 - 0.5) * 0.05 + cr.x * 0.03, 1.0, (n1 - 0.5) * 0.05 + cr.y * 0.03));
   float F = 0.05 + 0.75 * pow(1.0 - max(dot(n, V), 0.0), 4.0);
   vec3 R = reflect(-V, n); R.y = abs(R.y);
-  vec3 mirror = skyGradient(normalize(R));
+  vec3 mirror = around(normalize(R));
   if (uTPlanar > 0.5) {
     vec4 q = uMirrorMatrix * vec4(vWPos, 1.0);
     vec2 uv = q.xy / q.w + n.xz * 0.22 * clamp(9.0 / dist, 0.1, 0.6), e = vec2(0.006, 0.010);
@@ -113,7 +119,7 @@ WATER_HOOK.body += /* glsl */ `
     vec3 n = normalize(vec3(-g.x * 0.16, 1.0, -g.y * 0.16));
     float F = 0.045 + 0.955 * pow(1.0 - max(dot(n, V), 0.0), 4.0);
     vec3 R = reflect(-V, n); R.y = abs(R.y);
-    vec3 mirror = skyGradient(normalize(R));
+    vec3 mirror = around(normalize(R));
     if (uTPlanar > 0.5) {
       vec4 q = uMirrorMatrix * vec4(vWPos, 1.0);
       vec2 uv = q.xy / q.w + n.xz * vec2(0.55, 0.9) * clamp(9.0 / dist, 0.12, 0.6);
