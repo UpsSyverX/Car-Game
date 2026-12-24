@@ -16,7 +16,7 @@ export class Driver {
   private nitroHold = 0;
   private readonly p = new Vector3();
   wantsReset = false;
-  /** Cubes and ducks on the road; empty without items. */
+  /** Cubes and traps on the road; empty without items. */
   lures: readonly Lure[] = [];
   private mark = 0; private markTime = 0;
 

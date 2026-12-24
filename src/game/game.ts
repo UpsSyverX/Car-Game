@@ -14,7 +14,7 @@ import { initTechniques, lightWorld } from '../gfx/techniques';
 import { TECHS, techState, U, type TechState } from '../gfx/tech';
 import { openNet, type Net } from '../net/channel';
 import { cleanCode, Group, newCode, openGroups, packCar } from '../net/group';
-import { ItemSlot } from '../ui/item';
+import { ItemSlot, TOYS } from '../ui/item';
 import { Hud } from '../ui/hud';
 import { el } from '../ui/dom';
 import { Lab } from '../ui/lab';
@@ -206,7 +206,8 @@ export class Game {
     this.race = new Race(world.track, rules.laps);
     this.items = new Items(world.track, world.terrain, world.rocks);
     this.items.reset(this.cars.length);
-    this.toys = new Toys(this.items, this.cars.length);
+    this.toys = new Toys(this.items, this.cars.length, world.def.biome);
+    this.slot.biome = world.def.biome;
     world.scene.add(this.toys.group); world.planar.skip.push(this.toys.group);
     for (const d of this.drivers) d.lures = rules.items ? this.items.lures : [];
     const mine = (c: Car) => c.index === 0 && this.mode !== 'menu', heard = (c: Car) => c.pos.distanceTo(this.eye) < 45;
@@ -214,8 +215,8 @@ export class Game {
     this.items.onUse = (c, item) => this.usedItem(c, item);
     this.items.onHit = (c, h) => {
       this.effects.glitter(h.x, h.y + 0.6, h.z, c.vel.x * 0.4, c.vel.z * 0.4, 16, 6);
-      if (heard(c)) { if (h.kind === 'duck') this.audio.quack(); else this.audio.boing(); }
-      if (mine(c) && c.spin > 0) { this.audio.spinOut(); this.chase.kick(0.5); this.hud.toast(h.kind === 'duck' ? 'Quack!' : 'Boing!'); }
+      if (heard(c)) { this.audio.toy(world.def.biome, h.kind); }
+      if (mine(c) && c.spin > 0) { this.audio.spinOut(); this.chase.kick(0.5); this.hud.toast(TOYS[world.def.biome][h.kind][2]); }
     };
     this.items.onDrop = (d) => this.group?.drop(d);
     this.collisions.onRam = (a, b) => { this.effects.glitter(b.pos.x, b.pos.y + 0.8, b.pos.z, b.vel.x * 0.5, b.vel.z * 0.5, 18, 7); if (mine(b)) { this.audio.spinOut(); this.chase.kick(0.6); } else if (mine(a)) this.audio.boing(); };
@@ -234,8 +235,8 @@ export class Game {
   }
   private usedItem(c: Car, item: Item) {
     if (c.pos.distanceTo(this.eye) > 45) return;
-    if (item === 'duck') this.audio.quack(); else if (item === 'ball') this.audio.boing(); else if (item === 'turbo') this.audio.whoosh();
-    if (item !== 'duck') this.effects.glitter(c.pos.x, c.pos.y + 0.9, c.pos.z, c.vel.x, c.vel.z, 14, 5);
+    if (item === 'trap' || item === 'ball') this.audio.toy(this.world.def.biome, item); else if (item === 'turbo') this.audio.whoosh();
+    if (item !== 'trap') this.effects.glitter(c.pos.x, c.pos.y + 0.9, c.pos.z, c.vel.x, c.vel.z, 14, 5);
     if (!c.index && item === 'star') this.hud.toast('Star power');
   }
   private soloField(): Racer[] {

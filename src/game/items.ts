@@ -3,18 +3,18 @@ import type { Terrain } from '../world/terrain';
 import type { Track } from '../world/track';
 import type { Car } from './car';
 
-/** Rocket: a push. Duck: dropped behind, spins out who hits it. Ball: rolls ahead along the road. Star: untouchable. */
-export const ITEMS = ['turbo', 'duck', 'ball', 'star'] as const;
+/** Rocket: a push. Trap: left behind, spins out who hits it. Ball: rolls ahead along the road. Star: untouchable. */
+export const ITEMS = ['turbo', 'trap', 'ball', 'star'] as const;
 export type Item = (typeof ITEMS)[number];
 
 export const STAR_TIME = 6, TURBO_TIME = 1.25;
-const ROLL = 1.3, RESPAWN = 5, DUCK_LIFE = 45, BALL_LIFE = 3.6, MAX_DUCKS = 10;
+const ROLL = 1.3, RESPAWN = 5, TRAP_LIFE = 45, BALL_LIFE = 3.6, MAX_TRAPS = 10;
 
 /**
  * What a cube gives, for the car in front, in the middle and at the back. The leader mostly gets something to defend
  * with, and only the rear half ever sees a star.
  */
-const ODDS: Record<Item, [number, number, number]> = { turbo: [24, 34, 44], duck: [68, 34, 10], ball: [8, 29, 28], star: [0, 3, 18] };
+const ODDS: Record<Item, [number, number, number]> = { turbo: [24, 34, 44], trap: [68, 34, 10], ball: [8, 29, 28], star: [0, 3, 18] };
 export function draw(rank: number, field: number, r = Math.random()): Item {
   if (field < 2) return r < 0.8 ? 'turbo' : 'star';
   const x = clamp((rank - 1) / (field - 1), 0, 1) * 2, a = Math.min(1, Math.floor(x)), t = x - a;
@@ -25,9 +25,9 @@ export function draw(rank: number, field: number, r = Math.random()): Item {
 }
 
 export interface Cube { s: number; lat: number; x: number; y: number; z: number; /** Seconds until it is back; 0 while it is there. */ gone: number }
-export interface Hazard { key: string; who: string; kind: 'duck' | 'ball'; s: number; lat: number; v: number; born: number; x: number; y: number; z: number; r: number; at: number }
+export interface Hazard { key: string; who: string; kind: 'trap' | 'ball'; s: number; lat: number; v: number; born: number; x: number; y: number; z: number; r: number; at: number }
 /** One thing left on the road, as it travels between players. */
-export interface Drop { n: number; who: string; kind: 'duck' | 'ball'; s: number; lat: number; v: number; t: number }
+export interface Drop { n: number; who: string; kind: 'trap' | 'ball'; s: number; lat: number; v: number; t: number }
 export interface Slot { item: Item | null; /** The wheel still turns for this long. */ roll: number; wait: number }
 /** Something computer drivers steer around (cost above 0) or towards (below 0). */
 export interface Lure { s: number; lat: number; r: number; cost: number }
@@ -68,7 +68,7 @@ export class Items {
 
   private lure() {
     this.lures.length = 0;
-    for (const h of this.hazards) if (h.kind === 'duck') this.lures.push({ s: h.s, lat: h.lat, r: h.r, cost: 9 });
+    for (const h of this.hazards) if (h.kind === 'trap') this.lures.push({ s: h.s, lat: h.lat, r: h.r, cost: 9 });
     for (const c of this.cubes) if (!c.gone) this.lures.push({ s: c.s, lat: c.lat, r: 0.8, cost: -3 });
   }
 
@@ -77,7 +77,7 @@ export class Items {
     for (const c of this.cubes) if (c.gone > 0 && (c.gone -= dt) <= 0) { c.gone = 0; changed = true; }
     for (let i = this.hazards.length - 1; i >= 0; i--) {
       const h = this.hazards[i];
-      if (time - h.born > (h.kind === 'duck' ? DUCK_LIFE : BALL_LIFE)) { this.hazards.splice(i, 1); changed = true; continue; }
+      if (time - h.born > (h.kind === 'trap' ? TRAP_LIFE : BALL_LIFE)) { this.hazards.splice(i, 1); changed = true; continue; }
       if (h.kind === 'ball') this.put(h, time);
     }
     cars.forEach((c, i) => {
@@ -116,7 +116,7 @@ export class Items {
     const gap = (o: Car) => mod(o.track.s - c.track.s + L / 2, L) - L / 2;
     const good = s.item === 'star' ? true
       : s.item === 'turbo' ? this.track.speed[(c.track.i + 40) % this.track.n] > 52 && c.speed > 12
-      : s.item === 'duck' ? cars.some((o) => o !== c && gap(o) < -5 && gap(o) > -45)
+      : s.item === 'trap' ? cars.some((o) => o !== c && gap(o) < -5 && gap(o) > -45)
       : cars.some((o) => o !== c && gap(o) > 8 && gap(o) < 70 && Math.abs(o.track.lat - c.track.lat) < 2.2);
     if (good || late) this.use(c, ids[i], time);
   }
@@ -141,11 +141,11 @@ export class Items {
     const key = from + ':' + d.n;
     if (this.known.has(key)) return;
     this.known.add(key);
-    const h: Hazard = { key, who: d.who, kind: d.kind, s: d.s, lat: d.lat, v: d.v, born: d.t, x: 0, y: 0, z: 0, r: d.kind === 'duck' ? 0.75 : 0.8, at: d.s };
+    const h: Hazard = { key, who: d.who, kind: d.kind, s: d.s, lat: d.lat, v: d.v, born: d.t, x: 0, y: 0, z: 0, r: d.kind === 'trap' ? 0.75 : 0.8, at: d.s };
     this.put(h, d.t);
     this.hazards.push(h);
-    const ducks = this.hazards.filter((x) => x.kind === 'duck');
-    if (ducks.length > MAX_DUCKS) this.hazards.splice(this.hazards.indexOf(ducks[0]), 1);
+    const traps = this.hazards.filter((x) => x.kind === 'trap');
+    if (traps.length > MAX_TRAPS) this.hazards.splice(this.hazards.indexOf(traps[0]), 1);
     this.lure();
   }
   heading(h: Hazard) { return this.track.heading(h.at); }

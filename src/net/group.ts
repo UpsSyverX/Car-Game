@@ -27,7 +27,7 @@ export function unpackCar(v: unknown, at: number): NetState | null {
 const packDrop = (d: Drop) => [d.n, d.who, d.kind === 'ball' ? 1 : 0, round(d.s, 1), round(d.lat, 2), round(d.v, 1), round(d.t, 2)];
 function unpackDrops(v: unknown, race: string | undefined): Drop[] {
   if (!Array.isArray(v) || !race || v[0] !== race) return [];
-  return v.slice(1, 9).filter((x): x is unknown[] => Array.isArray(x)).map((x) => ({ n: num(x[0], 0, 1e6), who: text(x[1], 40), kind: x[2] === 1 ? 'ball' as const : 'duck' as const, s: num(x[3], 0, 1e5), lat: num(x[4], -60, 60), v: num(x[5], 0, 200), t: num(x[6], 0, 1e5) }));
+  return v.slice(1, 9).filter((x): x is unknown[] => Array.isArray(x)).map((x) => ({ n: num(x[0], 0, 1e6), who: text(x[1], 40), kind: x[2] === 1 ? 'ball' as const : 'trap' as const, s: num(x[3], 0, 1e5), lat: num(x[4], -60, 60), v: num(x[5], 0, 200), t: num(x[6], 0, 1e5) }));
 }
 
 /** Codes people can read to each other. */

@@ -28,9 +28,9 @@ let bad = 0; const ok = (n, v, x = '') => { if (!v) bad++; console.log(v ? 'ok  
     const give = (q, item) => q.evaluate((item) => { set(120, 0); game.items.slots[0] = { item, roll: 0, wait: 9 }; go(1); }, item);
     const speed = (q) => q.evaluate(() => { go(50); return game.cars[0].speed * 3.6; });
     await give(p, 'turbo'); await p.keyboard.press('e'); const v = await speed(p); ok('rocket pushes', v > 120, v.toFixed(0) + ' km/h from 90'); ok('and is used up', await p.evaluate(() => !game.items.slots[0].item));
-    await give(p, 'duck'); await p.keyboard.press('e'); ok('duck stays behind', await p.evaluate(() => game.items.hazards.length === 1 && game.items.hazards[0].kind === 'duck'));
+    await give(p, 'trap'); await p.keyboard.press('e'); ok('trap stays behind', await p.evaluate(() => game.items.hazards.length === 1 && game.items.hazards[0].kind === 'trap'));
     const spin = await p.evaluate(() => { const h = game.items.hazards[0], L = game.world.track.length, back = game.items.cubes[0].s - h.s; go(80); set(((back % L) + L) % L + 12, h.lat, 30); let hit = 0, low = 99; for (let i = 0; i < 120; i++) { go(1); if (game.cars[0].spin > 0) hit = 1; if (hit) low = Math.min(low, game.cars[0].speed); } return [hit, low * 3.6, game.items.hazards.length]; });
-    ok('hitting a duck spins the car', spin[0] === 1 && spin[2] === 0, `down to ${spin[1].toFixed(0)} km/h`);
+    ok('hitting a trap spins the car', spin[0] === 1 && spin[2] === 0, `down to ${spin[1].toFixed(0)} km/h`);
     ok('safe for a moment afterwards', await p.evaluate(() => { const c = game.cars[0]; c.safe = 1; return !c.hit(); }));
     await give(p, 'star'); await p.keyboard.press('Enter'); const star = await p.evaluate(() => { const c = game.cars[0], a = c.star; const no = c.hit(); go(1); return [a, no]; }); ok('star protects', star[0] > 5 && !star[1]);
     ok('star spins others', await p.evaluate(() => { const [a, o] = game.cars, { track, terrain } = game.world; o.place(track, terrain, a.track.s + 7, a.track.lat); o.safe = 0; a.vel.set(a.fx * 30, 0, a.fz * 30); for (let i = 0; i < 60; i++) { go(1); if (o.spin > 0) return true; } return false; }));

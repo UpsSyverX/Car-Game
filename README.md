@@ -54,11 +54,20 @@ Three to five rows of rainbow cubes stand on every lap. Drive through one and a 
 | | |
 |---|---|
 | Rocket | A short push |
-| Rubber duck | Stays on the road behind you. Whoever hits it spins |
-| Beach ball | Rolls ahead along the road and spins the first car it meets |
+| The one that stays | Lies on the road behind you. Whoever hits it spins |
+| The one that rolls | Runs ahead along the road and spins the first car it meets |
 | Star | Six seconds faster and untouchable; touching others spins them |
 
-The leader mostly gets ducks, the back of the field rockets and now and then a star. After a spin a car is safe for two seconds. **Item cubes: Off** in the race settings gives a plain race; best laps are kept separately. In a group everyone sees the same items.
+Two of them belong to the map:
+
+| | Stays | Rolls |
+|---|---|---|
+| Rust Canyon | Cactus | Hay ball |
+| Frost Pass | Snowman | Snowball |
+| Mudvine | Frog | Coconut |
+| Silverstone | Traffic cone | Runaway wheel |
+
+The leader mostly gets the ones that stay, the back of the field rockets and now and then a star. After a spin a car is safe for two seconds. **Item cubes: Off** in the race settings gives a plain race; best laps are kept separately. In a group everyone sees the same items.
 
 ## Tracks
 

@@ -202,7 +202,18 @@ export class GameAudio {
   // Toy sounds for the item cubes.
   cube() { [784, 988, 1175, 1568].forEach((f, i) => setTimeout(() => this.tone(f, 0.11, 0.07, 'square'), i * 45)); }
   wheel() { this.tone(1050 + Math.random() * 500, 0.035, 0.035, 'square'); }
-  quack() { this.tone(520, 0.13, 0.16, 'sawtooth', 300); setTimeout(() => this.tone(560, 0.17, 0.16, 'sawtooth', 280), 150); }
+/** Desert, snow, swamp, circuit. */
+  toy(biome: number, kind: 'trap' | 'ball') {
+    if (kind === 'trap') {
+      if (biome === 0) { this.tone(900, 0.09, 0.12, 'square', 1500); setTimeout(() => this.tone(700, 0.2, 0.1, 'triangle', 300), 80); }
+      else if (biome === 1) { this.burst(0.28, 1500, 'lowpass', 0.6); this.tone(620, 0.3, 0.06, 'sine', 300); }
+      else if (biome === 2) for (const t of [0, 170]) setTimeout(() => { this.tone(170, 0.07, 0.17, 'sawtooth', 210); setTimeout(() => this.tone(300, 0.09, 0.15, 'sawtooth', 190), 65); }, t);
+      else { this.tone(330, 0.12, 0.2, 'triangle', 180); this.burst(0.1, 1200, 'bandpass', 0.4); }
+    } else if (biome === 0) this.burst(0.35, 3000, 'bandpass', 0.5);
+    else if (biome === 1) this.burst(0.4, 800, 'lowpass', 0.8);
+    else if (biome === 2) { this.tone(420, 0.09, 0.22, 'triangle', 260); setTimeout(() => this.tone(360, 0.08, 0.14, 'triangle', 230), 110); }
+    else this.boing();
+  }
   boing() { this.tone(180, 0.32, 0.22, 'triangle', 620); }
   whoosh() { this.burst(0.5, 1800, 'bandpass', 0.5); this.tone(300, 0.4, 0.08, 'square', 1200); }
   spinOut() { this.tone(1400, 0.75, 0.10, 'triangle', 220); }

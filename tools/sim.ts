@@ -26,7 +26,7 @@ for (const def of MAPS) {
   const col = new Collisions(world.obstacles), race = new Race(track);
   cars.forEach((c, i) => { c.hold = def.grip; const g = gridSlot(i ? i - 1 : 5); c.place(track, terrain, g.s, g.lat); drivers[i].reset(g.lat - track.line[c.track.i]); });
   race.start(cars);
-  const items = new Items(track, terrain, rocks), ids = cars.map((_, i) => String(i)), used = cars.map(() => ({ turbo: 0, duck: 0, ball: 0, star: 0 })), hit = cars.map(() => 0), ram = cars.map(() => 0);
+  const items = new Items(track, terrain, rocks), ids = cars.map((_, i) => String(i)), used = cars.map(() => ({ turbo: 0, trap: 0, ball: 0, star: 0 })), hit = cars.map(() => 0), ram = cars.map(() => 0);
   if (!plain) {
     items.reset(cars.length); for (const d of drivers) d.lures = items.lures;
     items.onUse = (c, k) => { used[c.index][k]++; }; items.onHit = (c) => { if (c.spin > 1) hit[c.index]++; }; col.onRam = (_, o) => { ram[o.index]++; };
