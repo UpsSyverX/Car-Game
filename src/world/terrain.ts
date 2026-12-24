@@ -7,6 +7,9 @@ const CHUNK = 32; // cells per chunk side
 const LODS = [1, 2, 4];
 const LOD_DIST = [0, 150, 320];
 
+/** A square of ground: a coarse mesh for the distance, or the four smaller squares it is made of. */
+interface Tile { x: number; z: number; r: number; mesh: Mesh | null; lod: LOD | null; kids: Tile[]; from: number }
+
 /** Height grid shared by physics, placement and rendering. */
 export class Terrain {
   readonly x0: number; readonly z0: number;
@@ -87,7 +90,8 @@ export class Terrain {
 
   build(material: Material): Group {
     const g = new Group();
-    const cx = (this.nx - 1) / CHUNK, cz = (this.nz - 1) / CHUNK;
+    const cx = (this.nx - 1) / CHUNK, cz = (this.nz - 1) / CHUNK, half = (CHUNK * CELL) / 2;
+    let level = new Map<string, Tile>();
     for (let r = 0; r < cz; r++)
       for (let c = 0; c < cx; c++) {
         const lod = new LOD();
@@ -100,13 +104,45 @@ export class Terrain {
         });
         lod.position.set(ox, 0, oz);
         g.add(lod);
+        level.set(`${c},${r}`, { x: ox, z: oz, r: half * Math.SQRT2, mesh: null, lod, kids: [], from: 0 });
       }
+    // Far away four squares become one, and four of those one again: a third of the draw calls, same points.
+    for (const [size, step, from, drop] of [[2, 4, 300, 1.2], [4, 8, 620, 3]] as const) {
+      const next = new Map<string, Tile>();
+      for (const [k, t] of level) {
+        const [c, r] = k.split(',').map(Number), pc = Math.floor(c / 2), pr = Math.floor(r / 2), key = `${pc},${pr}`;
+        const kids = [[0, 0], [1, 0], [0, 1], [1, 1]].map(([i, j]) => level.get(`${pc * 2 + i},${pr * 2 + j}`));
+        // Incomplete at the rim of the map: those stay as they are.
+        if (kids.some((q) => !q || (size === 4 && !q.mesh))) { this.tiles.push(t); continue; }
+        if (next.has(key)) continue;
+        const ox = this.x0 + (pc + 0.5) * size * CHUNK * CELL, oz = this.z0 + (pr + 0.5) * size * CHUNK * CELL;
+        const mesh = new Mesh(this.chunk(pc * size * CHUNK, pr * size * CHUNK, step, ox, oz, size * CHUNK, drop), material);
+        mesh.receiveShadow = true; mesh.visible = false;
+        mesh.position.set(ox, 0, oz);
+        g.add(mesh);
+        next.set(key, { x: ox, z: oz, r: half * size * Math.SQRT2, mesh, lod: null, kids: kids as Tile[], from });
+      }
+      level = next;
+    }
+    this.tiles.push(...level.values());
     // Desert floor out to the horizon.
     const px = this.x0 + this.nx, pz = this.z0 + this.nz;
     const plain = new Mesh(this.ringGeometry(px, pz), material);
     plain.position.set(px, 0.72, pz);
     g.add(plain);
     return g;
+  }
+
+  private readonly tiles: Tile[] = [];
+  /** Choose large or small squares by distance. `k` scales the distances. */
+  arrange(x: number, z: number, k: number) {
+    const set = (t: Tile, show: boolean) => {
+      if (t.lod) { t.lod.visible = show; return; }
+      const coarse = show && Math.hypot(t.x - x, t.z - z) - t.r > t.from * k;
+      t.mesh!.visible = coarse;
+      for (const c of t.kids) set(c, show && !coarse);
+    };
+    for (const t of this.tiles) set(t, true);
   }
 
   /** A large quad ring around the grid. */
@@ -127,8 +163,8 @@ export class Terrain {
     return g;
   }
 
-  private chunk(c0: number, r0: number, step: number, ox: number, oz: number): BufferGeometry {
-    const m = CHUNK / step + 1, skirt = m * 4;
+  private chunk(c0: number, r0: number, step: number, ox: number, oz: number, cells = CHUNK, drop = 1.2): BufferGeometry {
+    const m = cells / step + 1, skirt = m * 4;
     const pos = new Float32Array((m * m + skirt) * 3), nor = new Float32Array(pos.length), tr = new Float32Array((m * m + skirt) * 4);
     const H = (c: number, r: number) => this.h[clamp(r, 0, this.nz - 1) * this.nx + clamp(c, 0, this.nx - 1)];
     const put = (v: number, i: number, j: number, drop: number) => {
@@ -154,7 +190,7 @@ export class Terrain {
     }
     for (const e of edges) {
       const base = v;
-      e.forEach(([i, j]) => put(v++, i, j, 1.2));
+      e.forEach(([i, j]) => put(v++, i, j, drop));
       for (let k = 0; k < m - 1; k++) {
         const a = e[k][1] * m + e[k][0], b = e[k + 1][1] * m + e[k + 1][0];
         idx.push(a, base + k, b, b, base + k, base + k + 1);

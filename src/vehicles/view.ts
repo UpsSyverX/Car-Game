@@ -3,6 +3,7 @@ import type { Car } from '../game/car';
 import { surface } from '../gfx/materials';
 import { commonUniforms } from '../gfx/tech';
 import { rng } from '../core/math';
+import { CROWD_DEPTH } from '../world/herd';
 import { Builder, simpleWheelGeometry, wheelGeometry } from './kit';
 
 const M = new Matrix4(), Q = new Quaternion(), P = new Vector3(), S = new Vector3(), E = new Euler();
@@ -27,17 +28,18 @@ export class CarView {
   private readonly cloth = { value: new Color() };
   private readonly wind = { value: new Vector3() };
 
-  constructor(readonly car: Car, mat: Material, paint?: number, flag = 0xd9230f) {
+  constructor(readonly car: Car, mat: Material, wheelMat: Material, paint?: number, flag = 0xd9230f) {
     const name = car.spec.name, key = name + (paint ?? '');
     this.fullBody = shape(key, false, () => car.spec.body(paint));
-    this.lightBody = car.index ? shape(key, true, () => car.spec.body(paint)) : this.fullBody;
+    this.lightBody = shape(key, true, () => car.spec.body(paint));
     const body = (this.body = new Mesh(this.fullBody, mat));
     body.castShadow = body.receiveShadow = true;
     // Phones get the lugs without their bevels: a quarter of the triangles, the same look from the chase camera.
     this.fullWheel = shape(name + ' wheel', TOUCH, () => wheelGeometry(car.spec.rim, car.spec.spokes));
     this.simpleWheel = shape(name + ' simple', false, () => simpleWheelGeometry(car.spec.rim, car.spec.spokes));
-    this.wheels = new InstancedMesh(this.fullWheel, mat, car.spec.wheels.length);
+    this.wheels = new InstancedMesh(this.fullWheel, wheelMat, car.spec.wheels.length);
     this.wheels.castShadow = this.wheels.receiveShadow = true;
+    this.wheels.customDepthMaterial = CROWD_DEPTH;
     this.wheels.boundingSphere = new Sphere(new Vector3(0, 0.6, 0), 4);
     this.group.add(body, this.wheels);
     this.cloth.value.set(flag);
@@ -50,15 +52,14 @@ export class CarView {
   /** New colours without rebuilding the car. */
   repaint(paint: number | undefined, flag: number) {
     this.cloth.value.set(flag);
-    const old = this.fullBody;
     this.fullBody = shape(this.car.spec.name + (paint ?? ''), false, () => this.car.spec.body(paint));
-    if (this.lightBody === old) this.lightBody = this.fullBody;
+    this.lightBody = shape(this.car.spec.name + (paint ?? ''), true, () => this.car.spec.body(paint));
     this.body.geometry = this.fullBody;
-    if (old !== this.fullBody) old.dispose();
   }
 
   dispose() {
-    for (const g of [this.fullBody, this.lightBody, this.fullWheel, this.simpleWheel, this.flag.geometry]) g.dispose();
+    // Bodies and wheels stay on the graphics card for the next race.
+    this.flag.geometry.dispose();
     this.wheels.dispose();
     (this.flag.material as Material).dispose(); this.flag.customDepthMaterial?.dispose();
     this.group.removeFromParent();
@@ -70,6 +71,13 @@ export class CarView {
     this.wheels.geometry = far ? this.simpleWheel : this.fullWheel;
     this.body.geometry = this.car.index > 0 && (TOUCH || (far && d > 16)) ? this.lightBody : this.fullBody;
   }
+
+  /** While the shadow map is drawn the simple shapes do: nobody sees bolts in a shadow. */
+  shadowPass(on: boolean) {
+    if (on) { this.seen = [this.body.geometry, this.wheels.geometry]; this.body.geometry = this.lightBody; this.wheels.geometry = this.simpleWheel; }
+    else [this.body.geometry, this.wheels.geometry] = this.seen;
+  }
+  private seen: [BufferGeometry, BufferGeometry] = [null!, null!];
 
   update(dt: number) {
     const { car, group } = this;

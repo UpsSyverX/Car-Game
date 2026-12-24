@@ -98,6 +98,8 @@ export class Game {
   constructor(readonly renderer: WebGLRenderer, ui: HTMLElement) {
     this.app = ui.parentElement!;
     initTechniques(renderer);
+    const sm = renderer.shadowMap as unknown as { render: (...a: unknown[]) => void }, shadows = sm.render;
+    sm.render = (...a) => { for (const v of this.views) v.shadowPass(true); shadows.apply(sm, a); for (const v of this.views) v.shadowPass(false); };
     this.pipeline = new Pipeline(renderer);
     const parse = (k: string) => { try { return JSON.parse(store.get(k) ?? 'null') as unknown; } catch { return null; } };
     this.rules = safeRules(parse('rules') ?? RULES);
@@ -133,6 +135,7 @@ export class Game {
       this.audio.suspend(document.hidden);
     });
     addEventListener('resize', () => { if (!(document.activeElement instanceof HTMLInputElement)) this.seen = this.visible(); this.resize(); });
+    for (const e of ['resize', 'scroll']) visualViewport?.addEventListener(e, () => { this.alert = performance.now() + 700; });
     // Two thumbs on the controls are not a zoom gesture.
     for (const e of ['gesturestart', 'gesturechange', 'dblclick']) document.addEventListener(e, (x) => x.preventDefault(), { passive: false });
     document.addEventListener('touchmove', (e) => { if (e.touches.length > 1 && e.cancelable) e.preventDefault(); }, { passive: false });
@@ -182,7 +185,7 @@ export class Game {
     this.racers = racers;
     this.cars = racers.map((r, i) => { const c = new Car(r.spec, i); c.top = rules.top / 3.6; c.hold = world.def.grip; return c; });
     this.drivers = racers.map((r, i) => new Driver(this.cars[i], r.kind === 'ai' ? RIVAL_SKILLS[r.skill ?? 0] : PLAYER_AUTO, world.track, world.rocks));
-    this.views = racers.map((r, i) => new CarView(this.cars[i], world.metal, r.paint, FLAGS[r.flag].color));
+    this.views = racers.map((r, i) => new CarView(this.cars[i], world.metal, world.metalMany, r.paint, FLAGS[r.flag].color));
     for (const v of this.views) world.scene.add(v.group);
     this.flames = new Flames(this.cars);
     (this.flames.mesh.material as Material).depthTest = this.preset?.lite ?? false;
@@ -470,13 +473,17 @@ this.alone = !fresh && g.players.length < 2;
     return v ? { x: v.offsetLeft, y: v.offsetTop, w: Math.round(v.width), h: Math.round(v.height) } : { x: 0, y: 0, w: innerWidth, h: innerHeight };
   }
   private seen = this.visible();
-  private moved = 0;
+  private moved = 0; private look0 = 0; private alert = 0;
   /** Every frame: follow the visible area once it has come to rest. */
   private fitScreen(dt: number) {
     if (document.activeElement instanceof HTMLInputElement) return; // the keyboard covers part of it for a moment
+    // Asking the browser forces a layout. Ten times a second after it reported a change, otherwise once a second.
+    if ((this.look0 += dt) < (performance.now() < this.alert ? 0.1 : 1)) return;
+    dt = this.look0; this.look0 = 0;
     const n = this.visible(), o = this.seen;
     if (Math.abs(n.w - o.w) < 1 && Math.abs(n.h - o.h) < 1 && Math.abs(n.x - o.x) < 1 && Math.abs(n.y - o.y) < 1) { this.moved = 0; return; }
-    if ((this.moved += dt) < 0.12) return;
+    this.alert = performance.now() + 700;
+    if ((this.moved += Math.min(dt, 0.1)) < 0.12) return;
     this.moved = 0; this.seen = n;
     this.resize();
   }
@@ -665,7 +672,7 @@ this.alone = !fresh && g.players.length < 2;
     this.lab.root.hidden = true;
     this.screens.show(null);
     this.startDemo(); this.setMode('demo'); this.demoName.hidden = true;
-    const p = this.pipeline, W = this.world, own = { w: p.w, h: p.h }, draw = p.render, tech = { ...this.tech }, groups = [W.scenery.group, W.props.group];
+    const p = this.pipeline, W = this.world, own = { w: p.w, h: p.h }, draw = p.render, tech = { ...this.tech }, groups = [W.scenery.group, W.props.group, ...(W.herd ? [W.herd.group] : [])];
     const cars = this.views.slice(1).map((v) => v.group), size = (k: number) => p.resize(own.w * k, own.h * k), shadow = W.sun;
     const rows: [string, () => void, () => void][] = [
       ['Everything', () => {}, () => {}],

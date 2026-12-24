@@ -1,4 +1,4 @@
-import { BufferAttribute, BufferGeometry, Mesh, ShaderMaterial, type IUniform } from 'three';
+import { BufferAttribute, BufferGeometry, Group, Mesh, ShaderMaterial, type IUniform } from 'three';
 import { BIOME, COMMON_GLSL, commonUniforms } from '../gfx/tech';
 import { SKY_GLSL } from './sky';
 import type { Terrain } from './terrain';
@@ -7,9 +7,11 @@ import type { Track } from './track';
 export const WATER_HOOK: { pars: string; body: string; uniforms: Record<string, IUniform> } = { pars: '', body: '', uniforms: {} };
 
 /** All patches lie on y = 0, so one mirrored camera serves every one of them. */
-export function buildWater(track: Track, terrain: Terrain): Mesh {
-  const pos: number[] = [], depth: number[] = [], idx: number[] = [], step = 1, p = { i: 0, s: 0, lat: 0 };
+export function buildWater(track: Track, terrain: Terrain): Group {
+  const all = new Group(), sheets: BufferGeometry[] = [], step = 1, p = { i: 0, s: 0, lat: 0 };
+  // One mesh per pool, so those out of view cost nothing.
   for (const w of track.water) {
+    const pos: number[] = [], depth: number[] = [], idx: number[] = [];
     const c = track.at(w.s, w.lat), R = Math.ceil(w.halfLen * 1.7), ids = new Map<string, number>();
     const vert = (x: number, z: number) => {
       const k = x + ',' + z;
@@ -30,11 +32,13 @@ export function buildWater(track: Track, terrain: Terrain): Mesh {
       const v = [vert(x, z), vert(x + step, z), vert(x, z + step), vert(x + step, z + step)];
       idx.push(v[0], v[2], v[1], v[1], v[2], v[3]);
     }
+    if (!idx.length) continue;
+    const g = new BufferGeometry();
+    g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3));
+    g.setAttribute('aDepth', new BufferAttribute(new Float32Array(depth), 1));
+    g.setIndex(idx);
+    sheets.push(g);
   }
-  const g = new BufferGeometry();
-  g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3));
-  g.setAttribute('aDepth', new BufferAttribute(new Float32Array(depth), 1));
-  g.setIndex(idx);
   const mat = new ShaderMaterial({
     transparent: true, depthWrite: true,
     uniforms: { ...commonUniforms(), ...WATER_HOOK.uniforms },
@@ -63,7 +67,6 @@ export function buildWater(track: Track, terrain: Terrain): Mesh {
         gl_FragColor = vec4(col, alpha);
       }`,
   });
-  const m = new Mesh(g, mat);
-  m.renderOrder = 20;
-  return m;
+  for (const g of sheets) { const m = new Mesh(g, mat); m.renderOrder = 20; all.add(m); }
+  return all;
 }

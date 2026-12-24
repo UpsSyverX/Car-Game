@@ -81,7 +81,7 @@ function gate(width: number): BufferGeometry {
 
 export interface Props { group: Group; boulders: { mesh: InstancedMesh; full: BufferGeometry; light: BufferGeometry }[]; debris: InstancedMesh[]; debrisCounts: number[]; posts: { x: number; z: number; y: number; r: number }[] }
 
-export function buildProps(track: Track, terrain: Terrain, rocks: Rock[], rockMat: Material, solidMat: Material, leafMat: Material): Props {
+export function buildProps(track: Track, terrain: Terrain, rocks: Rock[], rockMat: Material, single: Material, solidMat: Material, leafMat: Material): Props {
   const group = new Group(), R = rng(21), L = track.length;
   const variants = [0, 1, 2, 3].map((i) => boulder(i + 1, 4));
   const light = [0, 1, 2, 3].map((i) => boulder(i + 1, 2)), boulders: Props['boulders'] = [];
@@ -135,7 +135,7 @@ export function buildProps(track: Track, terrain: Terrain, rocks: Rock[], rockMa
 
   // Grass along the edge of the road, thickest where the eye passes closest.
   if (track.def.biome >= 2) {
-    const wild = track.def.biome === 2, tuft = grassTuft(wild ? 1.4 : 0.6, wild ? [0x4a8a2c, 0x639c38, 0x387826] : [0x62902f, 0x73a03a, 0x557f2a], !wild), parts = Math.round(L / 90), each = wild ? 560 : 900;
+    const wild = track.def.biome === 2, tuft = grassTuft(wild ? 1.4 : 0.6, wild ? [0x4a8a2c, 0x639c38, 0x387826] : [0x62902f, 0x73a03a, 0x557f2a], !wild), thin = grassTuft(wild ? 1.4 : 0.6, wild ? [0x4a8a2c, 0x639c38, 0x387826] : [0x62902f, 0x73a03a, 0x557f2a], !wild, true), parts = Math.round(L / 90), each = wild ? 560 : 900;
     for (let k = 0; k < parts; k++) {
       const m = new InstancedMesh(tuft, leafMat, each);
       for (let i = 0; i < each; i++) {
@@ -145,7 +145,7 @@ export function buildProps(track: Track, terrain: Terrain, rocks: Rock[], rockMa
         const r = P.y < 0.2 ? 0 : 0.7 + R() * 0.9;
         m.setMatrixAt(i, M.compose(P, Q.setFromAxisAngle(UP, R() * 6.28), S.set(r, r, r)));
       }
-      m.receiveShadow = true; m.computeBoundingSphere();
+      m.receiveShadow = true; m.computeBoundingSphere(); m.userData.light = thin;
       debris.push(m); debrisCounts.push(each); group.add(m);
     }
   }
@@ -187,7 +187,7 @@ export function buildProps(track: Track, terrain: Terrain, rocks: Rock[], rockMa
   place(tireStack(), stacks);
 
   if (track.def.biome === 3) return { group, boulders, debris, debrisCounts, posts };
-  const g = new Mesh(gate(Math.min(track.wL[0], track.wR[0]) - 1.2), solidMat);
+  const g = new Mesh(gate(Math.min(track.wL[0], track.wR[0]) - 1.2), single);
   track.at(0, 0, g.position);
   g.position.y = terrain.height(g.position.x, g.position.z);
   g.rotation.y = track.heading(0);

@@ -192,9 +192,9 @@ function roundTree(light: boolean, seed: number): BufferGeometry {
 }
 
 /** A handful of grass blades. */
-export function grassTuft(tall: number, colors: number[], fine = false): BufferGeometry {
+export function grassTuft(tall: number, colors: number[], fine = false, thin = false): BufferGeometry {
   const b = new Builder(), R = rng(12);
-  for (let i = 0; i < (fine ? 10 : 7); i++) b.add(blade((fine ? 0.10 + R() * 0.12 : 0.22 + R() * 0.3) * tall, fine ? 0.022 : 0.075, (0.34 + R() * 0.3) * tall, (fine ? 0.05 : 0.16) * tall, 2).rotateY((i / 7) * 6.283 + R()), leaf(colors[i % colors.length], 0.7, 0.8 + R() * 0.25), [(R() - 0.5) * (fine ? 0.5 : 0.3), 0, (R() - 0.5) * (fine ? 0.5 : 0.3)]);
+  for (let i = 0; i < (thin ? 5 : fine ? 10 : 7); i++) b.add(blade((fine ? 0.10 + R() * 0.12 : 0.22 + R() * 0.3) * tall, (fine ? 0.022 : 0.075) * (thin ? 1.5 : 1), (0.34 + R() * 0.3) * tall, (fine ? 0.05 : 0.16) * tall, thin ? 1 : 2).rotateY((i / 7) * 6.283 + R()), leaf(colors[i % colors.length], 0.7, 0.8 + R() * 0.25), [(R() - 0.5) * (fine ? 0.5 : 0.3), 0, (R() - 0.5) * (fine ? 0.5 : 0.3)]);
   return b.build();
 }
 
@@ -222,7 +222,7 @@ export function buildHills(track: Track, material: Material): Mesh {
   return new Mesh(g, material);
 }
 
-export function buildScenery(track: Track, terrain: Terrain, solid: Solid | null, leafMat: Material, metal: Material): Scenery {
+export function buildScenery(track: Track, terrain: Terrain, solid: Solid | null, leafMat: Material, metal: Material, metalMany: Material): Scenery {
   const group = new Group(), patches: Patch[] = [], posts: Post[] = [], casters: Object3D[] = [], crowd: Mesh[] = [], furniture: InstancedMesh[] = [], R = rng(33), biome = track.def.biome;
   const tp = { i: 0, s: 0, lat: 0 }, skeleton = biome === 0 ? bones() : new BufferGeometry();
 
@@ -269,7 +269,7 @@ export function buildScenery(track: Track, terrain: Terrain, solid: Solid | null
     forest([[(l) => cactus(l, 3), 3], [(l) => cactus(l, 8), 3], [(l) => barrels(l, 5), 2]], 13, 1, 34, 2.2, [0.8, 1.3], 0.32);
     const at: Matrix4[] = [];
     for (let s = 90; s < track.length; s += 170 + R() * 120) { const p = spot(s, R() < 0.5 ? -1 : 1, 2 + R() * 7, 1.4); if (p) at.push(new Matrix4().compose(P.set(p.x, p.y - 0.05, p.z), Q.setFromAxisAngle(UP, R() * 6.283), S.setScalar(1.1 + R() * 0.7))); }
-    for (let k = 0; k < at.length; k += 2) { const part = at.slice(k, k + 2), m = new InstancedMesh(skeleton, metal, part.length); part.forEach((x, i) => m.setMatrixAt(i, x)); m.castShadow = m.receiveShadow = true; m.computeBoundingSphere(); group.add(m); furniture.push(m); }
+    for (let k = 0; k < at.length; k += 2) { const part = at.slice(k, k + 2), m = new InstancedMesh(skeleton, metalMany, part.length); part.forEach((x, i) => m.setMatrixAt(i, x)); m.castShadow = m.receiveShadow = true; m.computeBoundingSphere(); group.add(m); furniture.push(m); }
   }
   if (biome === 1) forest([[(l) => pine(l, 3), 1], [(l) => pine(l, 8), 1]], 5.5, 2, 75, 3, [0.7, 1.55], 0.34);
   if (biome === 2) {
@@ -318,7 +318,7 @@ export function buildScenery(track: Track, terrain: Terrain, solid: Solid | null
     }
     const repeat = (geo: BufferGeometry, ms: Matrix4[], per: number) => {
       for (let k = 0; k < ms.length; k += per) {
-        const part = ms.slice(k, k + per), m = new InstancedMesh(geo, metal, part.length);
+        const part = ms.slice(k, k + per), m = new InstancedMesh(geo, metalMany, part.length);
         part.forEach((x, i) => m.setMatrixAt(i, x));
         m.castShadow = m.receiveShadow = true;
         m.computeBoundingSphere(); group.add(m); furniture.push(m);

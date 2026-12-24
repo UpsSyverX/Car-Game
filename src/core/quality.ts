@@ -40,8 +40,8 @@ const DESK: Record<PresetName, Preset> = {
 const PHONE: Record<PresetName, Preset> = {
   mini: { ...DESK.mini, dpr: 2, scale: 0.65, msaa: 4 },
   low: { ...DESK.low, dpr: 2, scale: 0.75, msaa: 4, shadowSize: 1024, debris: 0.4 },
-  medium: { ...NONE, dpr: 2.5, scale: 0.75, msaa: 4, shadowSize: 1024, shadowTaps: 8, reflection: 0, bloomLevels: 5, particles: 0.6, debris: 0.7, lod: 0.75, off: ['ao', 'planar'] },
-  high: { ...NONE, dpr: 2.75, scale: 0.85, msaa: 4, shadowSize: 1536, shadowTaps: 12, reflection: 0, bloomLevels: 5, particles: 0.85, debris: 1, lod: 1, off: ['ao', 'planar'] },
+  medium: { ...NONE, dpr: 2.5, scale: 0.75, msaa: 4, shadowSize: 1024, shadowTaps: 6, reflection: 0, bloomLevels: 5, particles: 0.6, debris: 0.7, lod: 0.75, off: ['ao', 'planar'] },
+  high: { ...NONE, dpr: 2.75, scale: 0.85, msaa: 4, shadowSize: 1536, shadowTaps: 8, reflection: 0, bloomLevels: 5, particles: 0.85, debris: 1, lod: 1, off: ['ao', 'planar'] },
 };
 export const PRESETS = TOUCH ? PHONE : DESK;
 
