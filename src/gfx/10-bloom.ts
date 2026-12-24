@@ -14,10 +14,10 @@ export class Bloom {
   private readonly bright = passMaterial({ tSrc: this.src, uPx: this.px }, /* glsl */ `
     uniform sampler2D tSrc; uniform vec2 uPx;
     vec4 tap(vec2 o) {
-      vec3 c = min(texture2D(tSrc, vUv + o * uPx).rgb, vec3(48.0));
+      vec3 c = min(texture2D(tSrc, vUv + o * uPx).rgb, vec3(200.0));
       float l = max(c.r, max(c.g, c.b)), k = clamp(l - ${(THRESHOLD - 1).toFixed(1)}, 0.0, 2.0);
       c *= max(k * k * 0.25, l - ${THRESHOLD.toFixed(1)}) / max(l, 1e-3);
-      return vec4(c, 1.0) / (1.0 + 0.12 * l);   // one hot pixel must not flicker
+      return vec4(c, 1.0) / (1.0 + 0.03 * l);   // one hot pixel must not flicker
     }
     void main() {
       vec4 s = tap(vec2(-1.0)) + tap(vec2(1.0, -1.0)) + tap(vec2(-1.0, 1.0)) + tap(vec2(1.0)) + tap(vec2(0.0)) * 2.0;

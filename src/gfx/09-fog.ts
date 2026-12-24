@@ -21,7 +21,7 @@ export const FOG_GLSL = /* glsl */ `
     return FOG_D * exp(-max(ro.y, 0.0) / FOG_H) * t * (abs(x) < 1e-3 ? 1.0 : (1.0 - exp(-x)) / x) + FOG_B * t;
   }
   float hg(float c, float g) { return (1.0 - g * g) / (12.566 * pow(1.0 + g * g - 2.0 * g * c, 1.5)); }
-  vec3 fogSun(vec3 rd) { float c = dot(rd, uSunDir); return uSunColor * vec3(1.0, 0.86, 0.72) * (0.15 * hg(c, 0.70) + 1.15 * hg(c, 0.10)); }
+  vec3 fogSun(vec3 rd) { float c = dot(rd, uSunDir); return uSunColor * vec3(1.0, 0.74, 0.50) * (0.11 * hg(c, 0.66) + 1.15 * hg(c, 0.10)); }
   const vec3 FOG_AMB = vec3(0.20, 0.140, 0.120);
   vec3 fogColor(vec3 rd) { return FOG_AMB + fogSun(rd) * 0.75; }
 `;
@@ -63,7 +63,7 @@ export class VolumetricFog {
           ws += w; w *= 0.94; q += step2;
         }
         vec2 r = (uSunUv.xy - vUv) * vec2(uRes.x / uRes.y, 1.0);
-        sum += uSunColor * vec3(1.0, 0.78, 0.55) * pow(open / ws, 2.2) * exp(-dot(r, r) * 3.4) * 0.050 * uSunUv.z * (1.0 - tr * 0.45);
+        sum += uSunColor * vec3(1.0, 0.70, 0.42) * pow(open / ws, 2.2) * exp(-dot(r, r) * 3.4) * 0.050 * uSunUv.z * (1.0 - tr * 0.45);
       }
       gl_FragColor = vec4(sum, tr);
     }`, { defines: { FOG_STEPS: 16 } });

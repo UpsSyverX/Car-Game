@@ -9,6 +9,7 @@ import type { SunShadows } from './05-shadows';
 import type { PlanarReflection } from './07-planar';
 import { FOG_COMPOSITE, FOG_GLSL, VolumetricFog } from './09-fog';
 import { Bloom } from './10-bloom';
+import { ACES_GLSL } from './11-aces';
 import { applyTech, commonUniforms, COMMON_GLSL, U, type TechState } from './tech';
 
 export const PASS_VERT = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 1.0, 1.0); }';
@@ -45,11 +46,12 @@ export class Pipeline {
     }`);
   private readonly output = passMaterial({ tHdr: { value: null }, tBloom: { value: null } }, /* glsl */ `
     uniform sampler2D tHdr, tBloom;
-    vec3 toSRGB(vec3 c) { c = clamp(c, 0.0, 1.0); return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); }
+    ${ACES_GLSL}
     void main() {
       vec3 col = texture2D(tHdr, vUv).rgb;
       if (uTBloom > 0.5) col += texture2D(tBloom, vUv).rgb * 0.13;
-      gl_FragColor = vec4(toSRGB(col), 1.0);
+      if (uTAces > 0.5) col = aces(col);
+      gl_FragColor = vec4(toSRGB(col) + dither(gl_FragCoord.xy), 1.0);
     }`);
 
   constructor(private readonly renderer: WebGLRenderer, private readonly shadows: SunShadows, private readonly planar: PlanarReflection) {}

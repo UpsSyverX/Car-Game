@@ -80,6 +80,9 @@ export class Particles {
           float alpha = step(d, 1.0 - vAge * vAge) * 0.42 * (1.0 - vAge);
           if (spray) alpha *= 1.6;
           if (fire || spark) { col = mix(vec3(1.0, 0.8, 0.2), vec3(0.95, 0.25, 0.05), step(0.35, vAge)); alpha = step(d, 1.0 - vAge); }
+          // With bloom, sparks and fire are light: they add up softly instead of covering what is behind.
+          if (uTBloom > 0.5 && fire) { col = mix(vec3(1.0, 0.30, 0.05), vec3(1.0, 0.10, 0.01), vAge) * 1.3; alpha = pow(1.0 - d, 1.5) * (1.0 - vAge); }
+          if (uTBloom > 0.5 && spark) col = vec3(9.0, 3.2, 0.6);
           bool lit = !fire && !spark;
           ${PARTICLE_HOOK.body}
           alpha *= lit ? soft : 1.0;

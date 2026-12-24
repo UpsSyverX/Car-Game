@@ -47,7 +47,7 @@ export function createSky(): Mesh {
         if (uTNoise > 0.5) { c = skyGradient(d); ${SKY_HOOK.clouds} }
         float disc = smoothstep(0.99925, 0.99945, s);
         // Without bloom the sun is a plain disc; with it, it is far brighter than white.
-        c = mix(c, uTBloom > 0.5 ? vec3(60.0, 36.0, 16.0) : uTNoise > 0.5 ? vec3(1.8, 1.6, 1.25) : vec3(1.0, 0.93, 0.7), disc);
+        c = mix(c, uTBloom > 0.5 ? vec3(190.0, 92.0, 30.0) : uTNoise > 0.5 ? vec3(1.8, 1.6, 1.25) : vec3(1.0, 0.93, 0.7), disc);
         gl_FragColor = vec4(c, 1.0);
       }`,
   });
