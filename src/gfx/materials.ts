@@ -1,4 +1,4 @@
-import { Color, DoubleSide, FrontSide, MeshStandardMaterial, ShaderChunk, type IUniform } from 'three';
+import { BackSide, Color, DoubleSide, FrontSide, MeshStandardMaterial, type IUniform } from 'three';
 import { COMMON_GLSL, commonUniforms } from './tech';
 
 /**
@@ -41,21 +41,15 @@ export function setLite(on: boolean) {
     m.needsUpdate = true;
   }
 }
-// Ground and rock are rough everywhere, so on phones one blurred lookup serves both halves of the ambient light.
-const ENV_LITE = ShaderChunk.lights_fragment_maps.replace(/vec3 iblRadiance = getIBLRadiance\([^;]*;/, (all) => `
-  #if defined( LITE ) && ( defined( KIND_GROUND ) || defined( KIND_ROCK ) )
-    vec3 iblRadiance = irradiance * RECIPROCAL_PI;
-  #else
-    ${all}
-  #endif`);
-if (!ENV_LITE.includes('LITE')) throw new Error('three.js environment chunk changed: update materials.ts');
-
 export interface SurfaceOptions { vertPars?: string; vertPos?: string; vertNormal?: string; fragPars?: string; discardIf?: string; uniforms?: Record<string, IUniform> }
 
 export function surface(kind: Kind, opt: SurfaceOptions = {}): MeshStandardMaterial {
-  const mat = new MeshStandardMaterial({ color: new Color(1, 1, 1), vertexColors: kind === 'car', side: kind === 'flag' ? DoubleSide : FrontSide });
-  const attrs = kind === 'ground' ? 'attribute vec2 aTrack; varying vec2 vTrack;' : kind === 'car' ? 'attribute vec4 aMat; varying vec4 vMat;' : '';
+  const mat = new MeshStandardMaterial({ color: new Color(1, 1, 1), vertexColors: kind === 'car', side: kind === 'flag' || kind === 'rock' ? DoubleSide : FrontSide });
+  // Cliff faces fold over themselves in places; drawing both sides closes the slits. Shadows still use one side.
+  if (kind === 'rock') mat.shadowSide = BackSide;
+  const attrs = kind === 'ground' ? 'attribute vec2 aTrack; varying vec2 vTrack;' : kind === 'car' ? 'attribute vec4 aMat; varying vec4 vMat;' : kind === 'rock' ? 'attribute vec2 aFace; varying vec2 vFace;' : '';
   // Cars map their detail in their own space so it does not swim; the world maps in world space.
+  const plain = kind === 'ground' || kind === 'rock';
   const local = kind === 'car' || kind === 'flag';
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, commonUniforms(), ...MODULES.map((m) => m.uniforms ?? {}), opt.uniforms ?? {});
@@ -76,15 +70,15 @@ export function surface(kind: Kind, opt: SurfaceOptions = {}): MeshStandardMater
         vSPos = ${local ? 'transformed' : 'vWPos'};
         vSNor = ${local ? 'objectNormal' : 'vWNor'};
         vToView = ${local ? 'mat3(viewMatrix) * mat3(sfModel)' : 'mat3(viewMatrix)'};
-        ${kind === 'ground' ? 'vTrack = aTrack;' : kind === 'car' ? 'vMat = aMat;' : ''}
+        ${kind === 'ground' ? 'vTrack = aTrack;' : kind === 'car' ? 'vMat = aMat;' : kind === 'rock' ? 'vFace = aFace * length(sfModel[0].xyz);' : ''}
         #include <shadowmap_vertex>`);
 
     let f = sh.fragmentShader;
     f = f.replace('#include <common>', `#include <common>
         ${COMMON_GLSL}
         varying vec3 vWPos, vWNor, vSPos, vSNor; varying mat3 vToView;
-        ${kind === 'ground' ? 'varying vec2 vTrack;' : kind === 'car' ? 'varying vec4 vMat;' : ''}
-        #define KIND_${kind.toUpperCase()}
+        ${kind === 'ground' ? 'varying vec2 vTrack;' : kind === 'car' ? 'varying vec4 vMat;' : kind === 'rock' ? 'varying vec2 vFace;' : ''}
+        uniform vec3 uAmbient[6];
         ${opt.fragPars ?? ''}
         ${MODULES.map((m) => m.pars ?? '').join('\n')}
         // Three hard bands. Direct light is divided by its own maximum, so shadows land in the dark band.
@@ -115,8 +109,24 @@ export function surface(kind: Kind, opt: SurfaceOptions = {}): MeshStandardMater
         vec3 bent = sNor;
         ${slot('normal', kind)}
         normal = normalize(vToView * bent) * faceDirection;`)
-      .replace('#include <lights_fragment_maps>', ENV_LITE)
-      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>\n${slot('light', kind)}`)
+      .replace('#include <lights_fragment_begin>', plain ? `
+        #ifdef LITE
+          // Matt surfaces: sun, shadow and sky light, without the highlight maths nobody would see on sand.
+          float sunShadow = 1.0;
+          // Rock keeps only the baked cliff shadows.
+          #if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 0 && ${kind === 'ground' ? 1 : 0}
+            DirectionalLightShadow sunS = directionalLightShadows[0];
+            sunShadow = receiveShadow ? getShadow(directionalShadowMap[0], sunS.shadowMapSize, sunS.shadowIntensity, sunS.shadowBias, sunS.shadowRadius, vDirectionalShadowCoord[0]) : 1.0;
+          #endif
+          vec3 aN = (vec4(normal, 0.0) * viewMatrix).xyz, aW = aN * aN;
+          reflectedLight.directDiffuse = diffuseColor.rgb * RECIPROCAL_PI * uSunColor * max(dot(aN, uSunDir), 0.0) * sunShadow;
+          reflectedLight.indirectDiffuse = diffuseColor.rgb * (uAmbient[aN.x > 0.0 ? 0 : 1] * aW.x + uAmbient[aN.y > 0.0 ? 2 : 3] * aW.y + uAmbient[aN.z > 0.0 ? 4 : 5] * aW.z);
+        #else
+          #include <lights_fragment_begin>
+          #include <lights_fragment_maps>
+          #include <lights_fragment_end>
+        #endif` : '#include <lights_fragment_begin>')
+      .replace('#include <lights_fragment_maps>\n\t#include <lights_fragment_end>', plain ? slot('light', kind) : `#include <lights_fragment_maps>\n#include <lights_fragment_end>\n${slot('light', kind)}`)
       .replace('#include <opaque_fragment>', `
         vec3 wNor = normalize((vec4(normal, 0.0) * viewMatrix).xyz);
         vec3 wView = normalize(cameraPosition - vWPos);

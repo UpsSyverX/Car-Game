@@ -1,5 +1,4 @@
 import { clamp } from '../core/math';
-import type { Rock } from '../world/track';
 import type { Car } from './car';
 
 /** Two circles per car: cheap, and long cars still behave like long cars. */
@@ -8,10 +7,12 @@ function circles(c: Car, out: number[]) {
   out[0] = c.pos.x + c.fx * d; out[1] = c.pos.z + c.fz * d;
   out[2] = c.pos.x - c.fx * d; out[3] = c.pos.z - c.fz * d;
 }
+/** Anything round and heavy: boulders, sign posts, tyre stacks. */
+export interface Obstacle { x: number; y: number; z: number; r: number }
 const A = [0, 0, 0, 0], B = [0, 0, 0, 0];
 
 export class Collisions {
-  private readonly cells = new Map<number, Rock[]>();
+  private readonly cells = new Map<number, Obstacle[]>();
   private static readonly CELL = 12;
   private static key(x: number, z: number) { return Math.floor(x / 12) * 4096 + Math.floor(z / 12); }
   /** Near misses this step: called with the car and how close it was. */
@@ -19,7 +20,7 @@ export class Collisions {
   private readonly cooldown = new Map<string, number>();
   private time = 0;
 
-  constructor(rocks: Rock[]) {
+  constructor(rocks: readonly Obstacle[]) {
     for (const r of rocks) {
       const k = Collisions.key(r.x, r.z);
       (this.cells.get(k) ?? this.cells.set(k, []).get(k)!).push(r);

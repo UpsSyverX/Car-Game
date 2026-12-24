@@ -11,6 +11,7 @@ const LOD_DIST = [0, 150, 320];
 export class Terrain {
   readonly x0: number; readonly z0: number;
   readonly nx: number; readonly nz: number;
+  readonly cell = CELL;
   readonly h: Float32Array;
   private readonly lat: Float32Array;
   private readonly line: Float32Array;

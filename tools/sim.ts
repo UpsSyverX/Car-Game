@@ -1,6 +1,9 @@
 // Runs races without rendering, to tune pace and catch AI bugs.  node tools/sim.mjs
 import { Track, placeRocks } from '../src/world/track';
 import { Terrain } from '../src/world/terrain';
+import { Material } from 'three';
+import { Solid } from '../src/world/solid';
+import { Cliffs, buildMesas } from '../src/world/cliffs';
 import { Car } from '../src/game/car';
 import { Collisions } from '../src/game/collide';
 import { Driver } from '../src/game/ai';
@@ -9,6 +12,10 @@ import { PLAYER, RIVALS } from '../src/vehicles/cars';
 import { gridSlot, RIVAL_SKILLS, PLAYER_AUTO, rivalPower } from '../src/game/setup';
 
 const track = new Track(), terrain = new Terrain(track), rocks = placeRocks(track);
+const t0 = performance.now(), cliffs = new Cliffs(track, terrain); cliffs.build(new Material());
+const solid = new Solid(terrain, [...cliffs.solids, { geometry: buildMesas(track, new Material()).geometry, x: 0, z: 0 }]);
+let tight = Infinity, inside = 0; for (let i = 0; i < track.n; i++) for (const s of [-1, 1]) { const w = track.wall(i, s) * s, d = solid.distance(track.x[i] - track.tz[i] * w, track.z[i] + track.tx[i] * w); tight = Math.min(tight, d); if (d < 1.5) inside++; }
+console.log('rock built in', (performance.now() - t0).toFixed(0), 'ms; closest rock to the road edge', tight.toFixed(1), 'm;', inside, 'samples under 1.5 m');
 for (const r of rocks) r.y = terrain.height(r.x, r.z);
 let minR = Infinity;
 for (let i = 0; i < track.n; i++) minR = Math.min(minR, 1 / Math.max(1e-6, Math.abs(track.curv[i])));
@@ -31,7 +38,7 @@ for (let k = 0; k < 120 * 400 && race.entries.some((e) => e.finish === null); k+
     drivers[i].step(dt, cars, race.time);
     if (drivers[i].wantsReset) { c.place(track, terrain, c.track.s, track.line[c.track.i]); race.relocate(c); drivers[i].reset(); stats[i].reset++; }
     if (i) c.power = rivalPower(RIVAL_SKILLS[i - 1].pace, race.entries[i].dist - race.entries[0].dist);
-    c.step(dt, track, terrain);
+    c.step(dt, track, terrain, solid);
     const st = stats[i];
     if (c.events.bump > 0.1) st.bump++; c.events.bump = c.events.land = c.events.splash = c.events.scrape = 0;
     st.top = Math.max(st.top, c.speed); if (c.grounded < 1) st.air += dt; if (c.drifting) st.drift += dt;

@@ -33,7 +33,7 @@ export function bakeNoise(renderer: WebGLRenderer) {
 export const noiseModule: SurfaceModule = {
   uniforms: { uNoise, uStrata },
   pars: /* glsl */ `
-    uniform sampler2D uNoise;
+    uniform sampler2D uNoise, uRockMap;
     #ifdef LITE
       vec3 gDx, gDy; // screen derivatives of sPos, taken once outside any branch
       // Drop the weak projections and skip their lookups: most pixels then read one texel instead of three.
@@ -45,11 +45,9 @@ export const noiseModule: SurfaceModule = {
         if (w.z > 0.0) c += textureGrad(t, p.xy, dx.xy, dy.xy) * w.z;
         return c;
       }
-      #define RUTS 1
     #else
       vec3 triSharp(vec3 w) { return w / (w.x + w.y + w.z); }
       vec4 triplanar(sampler2D t, vec3 p, vec3 w, float k) { return texture2D(t, p.zy) * w.x + texture2D(t, p.xz) * w.y + texture2D(t, p.xy) * w.z; }
-      #define RUTS 3
     #endif
     vec3 triWeights(vec3 n) { return triSharp(pow(abs(n), vec3(5.0))); }
     /** Sedimentary layers by height, slightly folded. */
@@ -76,11 +74,15 @@ export const noiseModule: SurfaceModule = {
           base *= 0.80 + 0.40 * c.g;
           base = mix(base, base * vec3(0.62, 0.52, 0.48), smoothstep(0.60, 0.74, b.b) * 0.55);
           // Tyre tracks along the racing line.
+          #ifdef LITE
+            float w = vTrack.y + (a.a - 0.5) * 9.0, ruts = smoothstep(0.30, 0.16, abs(abs(w + 0.6) - 0.95)) * smoothstep(0.34, 0.55, b.a);
+          #else
           float w = vTrack.y + (texture2D(uNoise, q * 0.011).r - 0.5) * 7.0, ruts = 0.0;
-          for (int i = 0; i < RUTS; i++) {
+          for (int i = 0; i < 3; i++) {
             float o = float(i) * 2.3 - 2.6, d = abs(abs(w - o + float(i) * (a.a - 0.5) * 6.0) - 0.95);
             ruts = max(ruts, smoothstep(0.30, 0.16, d) * smoothstep(0.30, 0.52, texture2D(uNoise, q * 0.05 + float(i) * 0.37).a));
           }
+          #endif
           base *= 1.0 - ruts * 0.38 * (0.75 + 0.5 * c.r);
           rutMask = ruts;
           // Damp margin around the water.
@@ -89,13 +91,20 @@ export const noiseModule: SurfaceModule = {
         }`,
       rock: /* glsl */ `
         if (uTNoise > 0.5) {
-          vec3 w = triWeights(sNor);
-          vec4 a = triplanar(uNoise, sPos * 0.016, w, 0.016); broad = a.a;
-          vec4 b = triplanar(uNoise, sPos * 0.13, w, 0.13);
+          #ifdef LITE
+            // Mapped along the face: five plain lookups in all.
+            vec3 w = vec3(0.0, abs(sNor.y), 0.0);
+            vec4 a = texture2D(uNoise, vFace * 0.016), b = vec4(a.a, texture2D(uRockMap, vFace * 0.085).a, a.b, a.r);
+            broad = a.a;
+            float streak = texture2D(uNoise, vFace * vec2(0.055, 0.0045)).b;
+          #else
+            vec3 w = triWeights(sNor);
+            vec4 a = triplanar(uNoise, sPos * 0.016, w, 0.016), b = triplanar(uNoise, sPos * 0.13, w, 0.13);
+            float streak = texture2D(uNoise, vec2((sPos.x + sPos.z) * 0.047, sPos.y * 0.0045)).b;
+          #endif
           base = strata(sPos, a.r - 0.5 + (b.r - 0.5) * 0.18);
           base *= 0.72 + 0.56 * b.g;
           // Desert varnish: dark streaks running down the faces.
-          float streak = texture2D(uNoise, vec2((sPos.x + sPos.z) * 0.047, sPos.y * 0.0045)).b;
           base = mix(base, base * vec3(0.42, 0.36, 0.38), smoothstep(0.58, 0.78, streak) * (1.0 - w.y) * 0.75);
           // Sand settles on ledges and tops.
           float top = smoothstep(0.55, 0.85, sNor.y + (b.a - 0.5) * 0.5);

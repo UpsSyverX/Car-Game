@@ -4,20 +4,34 @@ import type { Car } from '../game/car';
 import type { Vector3 } from 'three';
 
 /** Phone speakers are small and quiet. */
-const LEVEL = matchMedia('(pointer: coarse)').matches ? 1.15 : 0.75;
+const TOUCH = matchMedia('(pointer: coarse)').matches, LEVEL = TOUCH ? 1.15 : 0.75;
 const GEARS = [0, 13, 23, 34, 46, 75];
+
+/**
+ * A smoothed control. Values are eased here and written directly: scheduling an automation event per frame
+ * piles up in Safari, which keeps every past event and gets slower the longer a race runs.
+ */
+class Knob {
+  private v: number; private sent: number;
+  constructor(private readonly p: AudioParam) { this.v = this.sent = p.value; }
+  to(want: number, dt: number, time: number) {
+    this.v += (want - this.v) * (1 - Math.exp(-dt / time));
+    if (Math.abs(this.v - this.sent) > Math.abs(this.sent) * 0.004 + 1e-4) this.p.value = this.sent = this.v;
+  }
+}
 
 /** One V8: detuned saws at the firing rate, a half-rate throb for the lope, and drive. */
 class Engine {
   readonly out: GainNode;
-  private readonly oscs: { o: OscillatorNode; k: number }[] = [];
+  private readonly oscs: { f: Knob; k: number }[] = [];
   private readonly filter: BiquadFilterNode;
   private readonly whine: OscillatorNode;
   private readonly whineGain: GainNode;
+  private readonly cut: Knob; private readonly whineF: Knob; private readonly whineV: Knob; private readonly vol: Knob;
   private gear = 1;
   private rpm = 900;
 
-  constructor(private readonly ctx: AudioContext, dest: AudioNode, private readonly tone: number) {
+  constructor(ctx: AudioContext, dest: AudioNode, private readonly tone: number) {
     this.out = ctx.createGain();
     this.out.gain.value = 0;
     this.filter = ctx.createBiquadFilter();
@@ -32,7 +46,7 @@ class Engine {
       o.type = type; a.gain.value = g;
       o.connect(a).connect(mix);
       o.start();
-      this.oscs.push({ o, k });
+      this.oscs.push({ f: new Knob(o.frequency), k });
     }
     mix.connect(drive).connect(this.filter).connect(this.out).connect(dest);
     this.whine = ctx.createOscillator();
@@ -40,21 +54,23 @@ class Engine {
     this.whineGain.gain.value = 0;
     this.whine.connect(this.whineGain).connect(this.out);
     this.whine.start();
+    this.cut = new Knob(this.filter.frequency); this.whineF = new Knob(this.whine.frequency);
+    this.whineV = new Knob(this.whineGain.gain); this.vol = new Knob(this.out.gain);
   }
 
-  update(speed: number, gas: number, boost: boolean, volume: number) {
+  update(dt: number, speed: number, gas: number, boost: boolean, volume: number) {
     const v = Math.abs(speed);
     if (v > GEARS[this.gear] + 0.8 && this.gear < 5) this.gear++;
     else if (v < GEARS[this.gear - 1] - 1.5 && this.gear > 1) this.gear--;
     const a = GEARS[this.gear - 1], b = GEARS[this.gear], k = clamp((v - a * 0.55) / (b - a * 0.55), 0, 1.1);
     const want = v < 1.5 ? 950 + gas * 2600 : lerp(1700, 5900, k) + (boost ? 700 : 0) - (gas ? 0 : 500);
     this.rpm += (want - this.rpm) * 0.2;
-    const t = this.ctx.currentTime, f = (this.rpm / 60) * 2 * this.tone;
-    for (const { o, k: m } of this.oscs) o.frequency.setTargetAtTime(f * m, t, 0.03);
-    this.filter.frequency.setTargetAtTime(280 + this.rpm * (gas ? 0.42 : 0.2) + (boost ? 900 : 0), t, 0.05);
-    this.whine.frequency.setTargetAtTime(f * 6.1, t, 0.03);
-    this.whineGain.gain.setTargetAtTime(gas * clamp(this.rpm / 6000, 0, 1) * 0.045, t, 0.08);
-    this.out.gain.setTargetAtTime(volume * (0.5 + 0.5 * gas), t, 0.06);
+    const f = (this.rpm / 60) * 2 * this.tone;
+    for (const o of this.oscs) o.f.to(f * o.k, dt, 0.03);
+    this.cut.to(280 + this.rpm * (gas ? 0.42 : 0.2) + (boost ? 900 : 0), dt, 0.05);
+    this.whineF.to(f * 6.1, dt, 0.03);
+    this.whineV.to(gas * clamp(this.rpm / 6000, 0, 1) * 0.045, dt, 0.08);
+    this.vol.to(volume * (0.5 + 0.5 * gas), dt, 0.06);
   }
 }
 
@@ -64,9 +80,10 @@ export class GameAudio {
   private engine!: Engine;
   private rivals: Engine[] = [];
   private noise!: AudioBuffer;
-  private skid!: GainNode; private skidTone!: BiquadFilterNode;
-  private wind!: GainNode; private windTone!: BiquadFilterNode;
-  private jet!: GainNode; private rumble!: GainNode; private gravel!: GainNode;
+  private skid!: Knob; private skidTone!: Knob;
+  private wind!: Knob; private windTone!: Knob;
+  private jet!: Knob; private rumble!: Knob; private gravel!: Knob;
+  private last = 0;
   muted = store.get('mute') === '1';
   private wasBoost = false;
 
@@ -88,7 +105,7 @@ export class GameAudio {
     const d = this.noise.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
     this.engine = new Engine(ctx, this.master, 1);
-    this.rivals = [new Engine(ctx, this.master, 0.86), new Engine(ctx, this.master, 1.17)];
+    this.rivals = [0.86, 1.17].slice(0, TOUCH ? 1 : 2).map((tone) => new Engine(ctx, this.master, tone));
     const layer = (type: BiquadFilterType, f: number, q: number) => {
       const s = ctx.createBufferSource(), b = ctx.createBiquadFilter(), g = ctx.createGain();
       s.buffer = this.noise; s.loop = true;
@@ -96,7 +113,7 @@ export class GameAudio {
       g.gain.value = 0;
       s.connect(b).connect(g).connect(this.master);
       s.start(0, Math.random() * 2);
-      return [g, b] as const;
+      return [new Knob(g.gain), new Knob(b.frequency)] as const;
     };
     [this.skid, this.skidTone] = layer('bandpass', 900, 2.2);
     [this.wind, this.windTone] = layer('bandpass', 400, 0.6);
@@ -128,18 +145,21 @@ export class GameAudio {
 
   update(cars: readonly Car[], ear: Vector3, active: boolean) {
     if (!this.ctx) return;
-    const me = cars[0], t = this.ctx.currentTime, on = active ? 1 : 0.35;
+    const me = cars[0], now = performance.now() / 1000, dt = Math.min(0.1, now - this.last), on = active ? 1 : 0.35;
+    // Half the frames are plenty for the ear.
+    if (dt < 0.024) return;
+    this.last = now;
     const gas = me.boosting ? 1 : me.controls.throttle;
-    this.engine.update(me.forward, gas, me.boosting, 0.3 * on);
+    this.engine.update(dt, me.forward, gas, me.boosting, 0.3 * on);
     const near = cars.slice(1).map((c) => ({ c, d: c.pos.distanceTo(ear) })).sort((a, b) => a.d - b.d);
-    this.rivals.forEach((e, i) => { const n = near[i]; if (n) e.update(n.c.forward, 1, n.c.boosting, 0.2 * on * clamp(1 - n.d / 60, 0, 1) ** 2); });
-    const set = (g: GainNode, v: number, tc = 0.06) => g.gain.setTargetAtTime(v, t, tc);
+    this.rivals.forEach((e, i) => { const n = near[i]; if (n) e.update(dt, n.c.forward, 1, n.c.boosting, 0.2 * on * clamp(1 - n.d / 60, 0, 1) ** 2); });
+    const set = (k: Knob, v: number, time = 0.06) => k.to(v, dt, time);
     const ground = me.grounded > 1 ? 1 : 0, sp = clamp(me.speed / 60, 0, 1);
     const slide = ground * clamp((Math.abs(me.slip) - 0.12) * 2.4 + (me.braking ? 0.35 : 0), 0, 1) * clamp(me.speed / 14, 0, 1);
     set(this.skid, slide * 0.42 * on);
-    this.skidTone.frequency.setTargetAtTime(620 + me.speed * 13 + Math.abs(me.slip) * 260, t, 0.08);
+    set(this.skidTone, 620 + me.speed * 13 + Math.abs(me.slip) * 260, 0.08);
     set(this.wind, sp * sp * 0.3 * on, 0.2);
-    this.windTone.frequency.setTargetAtTime(280 + sp * 900, t, 0.2);
+    set(this.windTone, 280 + sp * 900, 0.2);
     set(this.gravel, ground * sp * 0.26 * on);
     set(this.jet, me.boosting ? 0.2 * on : 0, me.boosting ? 0.04 : 0.16);
     set(this.rumble, me.boosting ? 0.95 * on : 0, 0.08);

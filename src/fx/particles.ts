@@ -18,6 +18,8 @@ export class Particles {
   private wrote = 0;
   /** Share of requested particles that is really spawned; set by the quality preset. */
   density = 1;
+  /** Slots in use; fewer on phones, so fewer instances are drawn. */
+  set limit(n: number) { n = Math.min(n, this.size); if (n === this.geo.instanceCount) return; this.geo.instanceCount = n; this.head = 0; this.clear(); }
 
   constructor(readonly size = 3000) {
     const quad = new PlaneGeometry(2, 2);
@@ -57,7 +59,7 @@ export class Particles {
           float r = vSeed * 6.28 + (vSeed - 0.5) * t * 1.4;
           vec2 q = mat2(cos(r), sin(r), -sin(r), cos(r)) * position.xy;
           v.xy += q * size;
-          vZ = -v.z; vWPos = (inverse(viewMatrix) * v).xyz;
+          vZ = -v.z; vWPos = p + vec3(q * size, 0.0) * mat3(viewMatrix);
           gl_Position = projectionMatrix * v;
         }`,
       fragmentShader: /* glsl */ `
@@ -101,17 +103,17 @@ export class Particles {
     this.c[k] = s0; this.c[k + 1] = s1; this.c[k + 2] = type; this.c[k + 3] = Math.random();
     if (this.from < 0) this.from = i;
     this.wrote++;
-    this.head = (i + 1) % this.size;
+    this.head = (i + 1) % this.geo.instanceCount;
   }
 
   /** Upload only the slots written since the last frame. */
   flush() {
     if (this.from < 0) return;
-    const n = Math.min(this.wrote, this.size), end = this.from + n;
+    const size = this.geo.instanceCount, n = Math.min(this.wrote, size), end = this.from + n;
     for (const at of this.attrs) {
       at.clearUpdateRanges();
-      at.addUpdateRange(this.from * 4, (Math.min(end, this.size) - this.from) * 4);
-      if (end > this.size) at.addUpdateRange(0, (end - this.size) * 4);
+      at.addUpdateRange(this.from * 4, (Math.min(end, size) - this.from) * 4);
+      if (end > size) at.addUpdateRange(0, (end - size) * 4);
       at.needsUpdate = true;
     }
     this.from = -1; this.wrote = 0;

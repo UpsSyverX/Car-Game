@@ -1,7 +1,7 @@
 import { PerspectiveCamera, Vector3 } from 'three';
 import { clamp, damp, lerp, noise1, wrapAngle } from '../core/math';
 import type { Terrain } from '../world/terrain';
-import type { Track, TrackPos } from '../world/track';
+import type { Solid } from '../world/solid';
 import type { Car } from './car';
 
 const LOOK = new Vector3(), P = new Vector3();
@@ -14,15 +14,13 @@ export class ChaseCamera {
   private dist = 6;
   private y = 0;
   private roll = 0;
-  private readonly tp: TrackPos = { i: -1, s: 0, lat: 0 };
 
-  constructor(private readonly track: Track, private readonly terrain: Terrain) {}
+  constructor(private readonly terrain: Terrain, private readonly solid: Solid) {}
 
   kick(v: number) { this.shake = Math.min(1, this.shake + v); }
 
   snap(car: Car) {
     this.yaw = car.yaw; this.y = car.pos.y; this.dist = 6; this.boost = this.shake = this.roll = 0;
-    this.tp.i = -1;
     this.chase(car, car.pos, 0, 0);
   }
 
@@ -39,10 +37,8 @@ export class ChaseCamera {
     const fx = Math.sin(this.yaw), fz = Math.cos(this.yaw);
     P.set(pos.x - fx * this.dist, this.y + lerp(2.55, 2.2, fast), pos.z - fz * this.dist);
 
-    // Stay inside the canyon and above the sand.
-    this.track.project(P.x, P.z, this.tp.i < 0 ? car.track.i : this.tp.i, this.tp);
-    const side = this.tp.lat > 0 ? 1 : -1, over = Math.abs(this.tp.lat) - (this.track.wall(this.tp.i, side) - 0.7);
-    if (over > 0) { P.x += this.track.tz[this.tp.i] * side * over; P.z -= this.track.tx[this.tp.i] * side * over; }
+    // Come closer instead of looking out from inside a rock.
+    for (let k = 0; k < 6 && this.solid.distance(P.x, P.z) < 0.6; k++) { P.x += (pos.x - P.x) * 0.22; P.z += (pos.z - P.z) * 0.22; }
     P.y = Math.max(P.y, this.terrain.height(P.x, P.z) + 0.9);
 
     const s = this.shake * 0.22 + this.boost * 0.026 + fast * 0.007, f = time * 24;

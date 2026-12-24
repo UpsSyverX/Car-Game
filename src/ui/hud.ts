@@ -36,8 +36,8 @@ export class Hud {
     this.bar.style.transform = `scaleX(${car.nitro.toFixed(3)})`;
     this.nitro.classList.toggle('on', car.boosting);
     this.set(this.lapN, `Lap ${Math.min(e.lap, laps)}/${laps}`);
-    this.root.classList.toggle('wrong', e.wrongWay > 0.8);
-    this.set(this.lapS, e.wrongWay > 0.8 ? 'Wrong way' : e.laps.length ? 'Best ' + formatTime(Math.min(...e.laps)) : '');
+    this.root.classList.toggle('wrong', e.off || e.wrongWay > 0.8);
+    this.set(this.lapS, e.off ? 'Off course, R to go back' : e.wrongWay > 0.8 ? 'Wrong way' : e.laps.length ? 'Best ' + formatTime(Math.min(...e.laps)) : '');
     this.set(this.timeN, formatTime(Math.max(0, (e.finish ?? time) - (e.finish !== null ? e.lapStart - e.laps[e.laps.length - 1] : e.lapStart))));
     this.set(this.timeS, 'Total ' + formatTime(e.finish ?? time));
   }

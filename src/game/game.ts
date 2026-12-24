@@ -1,7 +1,7 @@
 import { store } from '../core/store';
 import { Scene, Vector3, WebGLRenderer, type Material } from 'three';
 import { GameAudio } from '../audio/audio';
-import { Input, type Action } from '../core/input';
+import { Input, type Action, type StickMode } from '../core/input';
 import { AutoQuality, PRESETS, type Preset, type QualityMode } from '../core/quality';
 import { Effects } from '../fx/effects';
 import { Flames } from '../fx/flames';
@@ -28,17 +28,20 @@ export type Mode = 'menu' | 'countdown' | 'race' | 'finished' | 'demo';
 const STEP = 1 / 120;
 const DEMO_BEAT = 3, WIPE_TIME = 1.1;
 
+/** How far from the road the desert goes on, metres. */
+const ROAM = 135;
+
 export class Game {
   readonly world = new World();
   readonly cars = [PLAYER, ...RIVALS].map((s, i) => new Car(s, i));
   readonly drivers = this.cars.map((c, i) => new Driver(c, i ? RIVAL_SKILLS[i - 1] : PLAYER_AUTO, this.world.track, this.world.rocks));
-  readonly views = this.cars.map((c) => new CarView(c, this.world.solid));
+  readonly views = this.cars.map((c) => new CarView(c, this.world.metal));
   readonly race = new Race(this.world.track);
-  readonly collisions = new Collisions(this.world.rocks);
+  readonly collisions = new Collisions([...this.world.rocks, ...this.world.props.posts]);
   readonly effects = new Effects(this.world.terrain);
   readonly flames = new Flames(this.cars);
   readonly fxScene = new Scene();
-  readonly chase = new ChaseCamera(this.world.track, this.world.terrain);
+  readonly chase = new ChaseCamera(this.world.terrain, this.world.solid);
   readonly input = new Input();
   readonly audio = new GameAudio();
   readonly pipeline: Pipeline;
@@ -79,14 +82,19 @@ export class Game {
     this.world.planar.skip.push(this.effects.skids.mesh);
     this.fxScene.add(this.effects.particles.mesh, this.flames.mesh);
 
-    const saved = store.get('quality') as QualityMode | null;
-    this.quality = saved && (saved === 'auto' || saved in PRESETS) ? saved : 'auto';
-    const setQuality = (m: QualityMode) => { store.set('quality', m); this.setQuality(m); };
+    // Phones start over on Auto once, because older choices predate the lighter renderer.
+    const slot = matchMedia('(pointer: coarse)').matches ? 'quality.phone' : 'quality';
+    const saved = store.get(slot) as QualityMode | null;
+    this.quality = saved && (saved === 'auto' || (saved in PRESETS && (saved as string) !== 'mini')) ? saved : 'auto';
+    const setQuality = (m: QualityMode) => { store.set(slot, m); this.setQuality(m); };
     this.lab = new Lab(this.tech, () => {}, setQuality);
     this.screens = new Screens({
       start: () => { this.goFullscreen(); this.startRace(); }, resume: () => this.setPaused(false), restart: () => this.startRace(), quit: () => this.toMenu(),
       lab: () => this.lab.toggle(), demo: () => this.startDemo(), mute: () => this.audio.toggleMute(), quality: setQuality,
+      stick: (m) => { store.set('stick', m); setStick(m); },
     }, this.audio.muted);
+    const setStick = (m: StickMode) => { this.input.touch.mode = m; this.app.classList.toggle('round', m === 'round'); this.screens.setStick(m); };
+    setStick(store.get('stick') === 'slider' ? 'slider' : 'round');
     this.touch = touchControls(this.input, () => this.act('pause'), () => this.act('reset'));
     ui.append(this.hud.root, this.touch, this.wipeLine, this.demoName, ...this.screens.root, this.lab.root);
 
@@ -135,7 +143,7 @@ export class Game {
     this.chase.snap(this.cars[0]);
     this.driftBank = this.acc = 0;
     // Let the springs settle before anyone looks.
-    for (let k = 0; k < 90; k++) for (const c of this.cars) c.step(STEP, track, terrain);
+    for (let k = 0; k < 90; k++) for (const c of this.cars) c.step(STEP, track, terrain, this.world.solid);
     for (const c of this.cars) c.events.land = 0;
   }
 
@@ -181,7 +189,9 @@ export class Game {
 
   private resetCar(c: Car) {
     const { track, terrain } = this.world, L = track.length;
-    let s = c.track.s, lat = track.line[c.track.i];
+    // After a cut across the desert, back to where the course was left.
+    const e = this.race.entries[c.index];
+    let s = e.off ? e.lastS : c.track.s, lat = track.line[track.index(s)];
     // Step back until nobody is parked on the spot.
     for (let k = 0; k < 8 && this.cars.some((o) => o !== c && Math.abs(((o.track.s - s + L * 1.5) % L) - L / 2) < 6 && Math.abs(o.track.lat - lat) < 3); k++) s -= 5;
     c.place(track, terrain, s, lat);
@@ -201,6 +211,7 @@ export class Game {
       this.world.configure(p);
       this.world.shadows.configure(p);
       this.effects.particles.density = p.particles;
+      this.effects.particles.limit = p.lite ? 700 : 3000;
       // Without a depth texture the effects are hidden by the ordinary depth test.
       for (const m of [this.effects.particles.mesh, this.flames.mesh]) (m.material as Material).depthTest = p.lite;
     }
@@ -248,9 +259,10 @@ export class Game {
         c.controls.throttle = c.controls.brake = 0; c.controls.nitro = c.controls.drift = false;
       }
       if (i) c.power = rivalPower(RIVAL_SKILLS[i - 1].pace, race.entries[i].dist - race.entries[0].dist);
-      c.step(dt, track, terrain);
+      c.step(dt, track, terrain, this.world.solid);
     });
     this.collisions.step(cars, dt);
+    if (moving) for (const c of cars) if (Math.abs(c.track.lat) > ROAM) { this.resetCar(c); if (!c.index) this.hud.toast('Back on the road'); }
     if (moving) race.step(dt);
     this.handleEvents(dt);
   }
@@ -292,6 +304,7 @@ export class Game {
     else { this.hud.tick('GO'); this.audio.beep(true); this.setMode('race'); }
   }
 
+  private hudWait = 0;
   private resultsAt = 0;
   private showResults() {
     if (this.modeTime < 2.2) return;
@@ -313,12 +326,16 @@ export class Game {
     this.effects.particles.flush();
     if (dt) this.flames.update(dt);
     cars.forEach((c, i) => uWakes.value[i].set(c.pos.x, c.pos.z, c.wet * Math.min(1, c.speed / 18), 0));
+    for (const v of this.views) v.group.updateMatrixWorld(true);
     this.world.updateLods(cam);
     for (const v of this.views) v.detail(cam.position, this.preset.lod);
     cam.getWorldDirection(this.look).setY(0).normalize();
     this.world.shadows.follow(cars[0].pos, this.look);
-    if (this.mode === 'race' || this.mode === 'countdown' || this.mode === 'finished')
+    // Text layout is dear on phones and nobody reads hundredths at 60 Hz.
+    if ((this.mode === 'race' || this.mode === 'countdown' || this.mode === 'finished') && ((this.hudWait -= dt) <= 0 || !dt)) {
+      this.hudWait = this.input.touch.active ? 0.09 : 0.03;
       this.hud.update(cars[0], race.entries[0], race.position(cars[0]), cars.length, race.laps, race.time);
+    }
     const p = cars[0].controls, gas = p.throttle;
     if (this.mode === 'countdown') p.throttle = this.revving;
     this.audio.update(cars, this.eye, !this.paused && this.mode !== 'menu');
@@ -352,8 +369,8 @@ export class Game {
     this.fpsAcc += dt; this.fpsN++;
     if (this.fpsAcc > 0.5) {
       this.fps = this.fpsN / this.fpsAcc; this.fpsAcc = this.fpsN = 0;
-      const p = this.quality === 'auto' ? this.auto.preset : '';
-      this.lab.setInfo(`${p && p[0].toUpperCase() + p.slice(1) + ', '}${Math.round(this.fps)} fps`);
+      const p = this.quality === 'auto' ? this.auto.preset : this.quality;
+      this.lab.setInfo(`${p[0].toUpperCase() + p.slice(1)}, ${this.pipeline.w}\u00d7${this.pipeline.h}, ${Math.round(this.fps)} fps`);
     }
     if (this.quality === 'auto' && !document.hidden && ((this.mode === 'race' && !this.paused) || this.mode === 'demo')) this.auto.sample(dt);
   }

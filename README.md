@@ -21,9 +21,9 @@ Then open the address Vite prints (normally http://localhost:5173).
 
 | | Keyboard | Gamepad | Touch |
 |---|---|---|---|
-| Accelerate | W / Up | Right trigger | Automatic |
-| Brake, reverse | S / Down | Left trigger | Brake |
-| Steer | A D / Left Right | Left stick or D-pad | Slide a thumb anywhere on the left |
+| Accelerate | W / Up | Right trigger | Push the stick up |
+| Brake, reverse | S / Down | Left trigger | Pull the stick down |
+| Steer | A D / Left Right | Left stick or D-pad | Stick left or right; it appears under your thumb |
 | Drift | Space | A or right bumper | Drift |
 | Nitro | Shift | B or X | Nitro |
 | Put the car back on the track | R | Y | R |
@@ -33,6 +33,10 @@ Then open the address Vite prints (normally http://localhost:5173).
 | Mute | M | | Button in the menu |
 
 Drifting and passing close to other cars fill the nitro meter.
+
+For touch there is a second kind of steering, chosen in the menu or on the pause screen: a sideways slider with automatic gas and a Brake button.
+
+You can leave the road. Loose ground beside it is about half as fast, and where there are no cliffs the desert is open. Cutting off a whole section of the lap does not count: press R to go back. 135 m from the road the car is put back by itself.
 
 On a phone held upright the game lies on its side, so turn the phone. Where the browser allows it, Start race also goes fullscreen.
 
@@ -64,16 +68,16 @@ Each technique is its own file in `src/gfx/`:
 |---|---|---|---|
 | Render size at 1080p | 1536 x 864 | 1920 x 1080 | 1920 x 1080 |
 | Antialiasing | FXAA | 2x MSAA | 4x MSAA |
-| Shadow map | 1024 | 1536 | 2048 |
+| Shadow map | 768 | 1536 | 2048 |
 | Ambient occlusion | off | 2 x 3 samples | 3 x 4 samples |
 | Water | sky colour only | mirror at 35% size | mirror at 50% size |
 | Fog | height fog, no shafts | 14 steps | 24 steps |
-| Peak draw calls | 231 | 399 | 401 |
-| Peak triangles | 0.5 M | 1.1 M | 1.2 M |
+| Peak draw calls | 192 | 401 | 403 |
+| Peak triangles | 0.4 M | 1.1 M | 1.2 M |
 
 High renders up to 1.5x on high-density screens. Low is built for phones: it draws the scene and effects into one target, uses shorter shaders and lighter models, and adds fog in the surface shaders.
 
-**Auto** (the default) stays on Low for touch devices and adjusts only the resolution. Elsewhere it starts on Medium or High, then changes resolution and preset until the game holds 60 fps. It measures only while driving, and gives the resolution back if a battery saver holds the page at 30 fps.
+**Auto** (the default) uses Low on touch devices and adjusts the resolution. Phones that still cannot keep up get a lighter step below Low, without bloom and rim light. Elsewhere it starts on Medium or High, then changes resolution and preset until the game holds 60 fps. It measures only while driving, and gives the resolution back if a battery saver holds the page at 30 fps.
 
 ### Frame rate
 

@@ -15,10 +15,11 @@ export class Driver {
   private nitroHold = 0;
   private readonly p = new Vector3();
   wantsReset = false;
+  private mark = 0; private markTime = 0;
 
   constructor(readonly car: Car, readonly skill: Skill, private readonly track: Track, private readonly rocks: Rock[]) {}
 
-  reset(lane = 0) { this.lane = this.goal = lane; this.stuck = this.reverse = this.nitroHold = 0; this.wantsReset = false; }
+  reset(lane = 0) { this.lane = this.goal = lane; this.stuck = this.reverse = this.nitroHold = this.markTime = 0; this.mark = -1e6; this.wantsReset = false; }
 
   step(dt: number, cars: readonly Car[], time: number) {
     const { car, track, skill } = this, c = car.controls, i = car.track.i, n = track.n;
@@ -51,6 +52,13 @@ export class Driver {
     if (this.nitroHold <= 0 && car.nitro > 0.9 - skill.bold * 0.5 && straight) this.nitroHold = 1.2 + skill.bold * 1.6;
     c.nitro = this.nitroHold > 0 && limit > 50 && over < 0;
 
+    // No progress for a while, whatever the wheels are doing: ask to be put back.
+    if ((this.markTime += dt) > 7) {
+      const L = track.length, moved = Math.abs(mod(car.track.s - this.mark + L / 2, L) - L / 2);
+      if (moved < 25) this.wantsReset = true;
+      this.mark = car.track.s; this.markTime = 0;
+    }
+
     // Unstick: back out first, ask for a reset if that fails.
     if (this.reverse > 0) {
       this.reverse -= dt;
@@ -68,6 +76,7 @@ export class Driver {
     const reach = 10 + car.speed * 0.95;
     let best = 0, bestCost = Infinity;
     const wander = noise1(time * 0.18 + this.skill.seed * 13) * 1.5;
+    const near = this.rocks.filter((r) => mod(r.s - me.s, L) <= reach + 8);
     for (let k = -8; k <= 8; k++) {
       const lane = k * 1.15;
       let cost = Math.abs(lane - wander) * 0.5 + Math.abs(lane - this.goal) * 0.35;
@@ -87,9 +96,7 @@ export class Driver {
           if (Math.abs(gap) < 2.8 || Math.sign(gap) !== Math.sign(mine)) cost += 14;
         }
       }
-      for (const r of this.rocks) {
-        const d = mod(r.s - me.s, L);
-        if (d > reach + 8) continue;
+      for (const r of near) {
         const q = track.index(r.s), gap = Math.abs(track.line[q] + lane - r.lat) - r.r;
         if (gap < 2.2) cost += (2.2 - gap) * 22;
       }

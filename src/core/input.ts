@@ -1,6 +1,8 @@
 import { clamp } from './math';
 import type { Controls } from '../game/car';
 
+/** Touch steering: a round stick that also drives and brakes, or a sideways slider with automatic gas. */
+export type StickMode = 'round' | 'slider';
 export type Action = 'pause' | 'reset' | 'lab' | 'demo' | 'mute';
 const ACTIONS: Record<string, Action> = { Escape: 'pause', KeyP: 'pause', KeyR: 'reset', KeyG: 'lab', KeyV: 'demo', KeyM: 'mute' };
 const DRIVE = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'ShiftLeft', 'ShiftRight']);
@@ -8,7 +10,7 @@ const DRIVE = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', '
 /** Keyboard, gamepad and touch folded into one set of controls. */
 export class Input {
   private readonly keys = new Set<string>();
-  readonly touch = { active: false, turned: false, steer: 0, brake: false, drift: false, nitro: false };
+  readonly touch = { active: false, turned: false, mode: 'round' as StickMode, gas: 0, back: 0, steer: 0, brake: false, drift: false, nitro: false };
   onAction: (a: Action) => void = () => {};
   /** While false, driving keys keep their normal meaning (menus, scrolling). */
   driving = false;
@@ -39,8 +41,9 @@ export class Input {
     const t = this.touch;
     if (t.active) {
       if (t.steer) out.steer = t.steer;
-      if (t.brake) out.brake = 1;
-      else out.throttle = 1; // touch accelerates by itself
+      if (t.mode === 'round') { out.throttle = Math.max(out.throttle, t.gas); out.brake = Math.max(out.brake, t.back); }
+      else if (t.brake) out.brake = 1;
+      else out.throttle = 1; // the slider accelerates by itself
       out.drift ||= t.drift;
       out.nitro ||= t.nitro;
     }

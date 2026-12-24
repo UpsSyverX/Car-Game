@@ -17,15 +17,15 @@ export const uSunMap = { value: null as Texture | null };
 export const uSunMatrix = { value: new Matrix4() };
 export const uShadowTaps = { value: 12 };
 
-const RADIUS = 62; // half size of the area covered around the player, metres
 const PENUMBRA = 0.24;
 const RIGHT = new Vector3(), UP = new Vector3(), P = new Vector3();
 
 export class SunShadows {
+  /** Half size of the area covered around the player, metres. */
+  private radius = 62;
   constructor(private readonly sun: DirectionalLight) {
     const s = sun.shadow, c = s.camera;
     sun.castShadow = true;
-    c.left = c.bottom = -RADIUS; c.right = c.top = RADIUS;
     c.near = 1; c.far = 260;
     s.bias = -0.0007;
     s.normalBias = 0.05;
@@ -35,18 +35,20 @@ export class SunShadows {
   }
 
   configure(p: Preset) {
-    const s = this.sun.shadow;
+    const s = this.sun.shadow, c = s.camera, R = (this.radius = p.lite ? 36 : 62);
+    c.left = c.bottom = -R; c.right = c.top = R;
+    c.updateProjectionMatrix();
     s.mapSize.set(p.shadowSize, p.shadowSize);
     s.map?.dispose();
     s.map = null;
-    s.radius = (PENUMBRA / (RADIUS * 2)) * p.shadowSize;
+    s.radius = (PENUMBRA / (this.radius * 2)) * p.shadowSize;
     uShadowTaps.value = p.shadowTaps;
   }
 
   /** Centre the map ahead of the car, snapped to the texel grid in light space. */
   follow(pos: Vector3, forward: Vector3) {
-    const texel = (RADIUS * 2) / this.sun.shadow.mapSize.x;
-    P.copy(pos).addScaledVector(forward, RADIUS * 0.62);
+    const texel = (this.radius * 2) / this.sun.shadow.mapSize.x;
+    P.copy(pos).addScaledVector(forward, this.radius * 0.62);
     const r = Math.round(P.dot(RIGHT) / texel) * texel, u = Math.round(P.dot(UP) / texel) * texel, d = P.dot(SUN_DIR);
     this.sun.target.position.copy(RIGHT).multiplyScalar(r).addScaledVector(UP, u).addScaledVector(SUN_DIR, d);
     this.sun.position.copy(this.sun.target.position).addScaledVector(SUN_DIR, 130);

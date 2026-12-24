@@ -15,9 +15,13 @@ export interface Entry {
   finish: number | null;
   estimated: boolean;
   wrongWay: number;
+  /** Cut across to another part of the lap: nothing counts until the car returns or is put back. */
+  off: boolean;
 }
 
 export const LAPS = 3;
+/** Longest jump along the lap, in metres, that still counts as following the course. */
+const MAX_CUT = 130;
 
 export class Race {
   time = 0;
@@ -31,7 +35,7 @@ export class Race {
     this.time = 0;
     this.entries = cars.map((car) => {
       const s = car.track.s, dist = s > this.track.length / 2 ? s - this.track.length : s;
-      return { car, dist, lastS: s, lap: 1, lapStart: 0, laps: [], best: dist, finish: null, estimated: false, wrongWay: 0 };
+      return { car, dist, lastS: s, lap: 1, lapStart: 0, laps: [], best: dist, finish: null, estimated: false, wrongWay: 0, off: false };
     });
   }
 
@@ -40,6 +44,7 @@ export class Race {
     const e = this.entries[car.index], L = this.track.length;
     e.dist += mod(car.track.s - e.lastS + L / 2, L) - L / 2;
     e.lastS = car.track.s;
+    e.off = false;
   }
 
   step(dt: number) {
@@ -47,6 +52,9 @@ export class Race {
     const L = this.track.length;
     for (const e of this.entries) {
       const s = e.car.track.s, d = mod(s - e.lastS + L / 2, L) - L / 2;
+      // Short cuts over sand are slow and allowed; skipping a whole section is not.
+      e.off = Math.abs(d) > (e.off ? 60 : MAX_CUT);
+      if (e.off) { e.wrongWay = 0; continue; }
       e.lastS = s;
       e.dist += d;
       e.wrongWay = d < -0.004 && e.car.speed > 4 ? e.wrongWay + dt : 0;

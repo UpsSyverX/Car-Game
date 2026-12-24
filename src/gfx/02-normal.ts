@@ -62,7 +62,7 @@ export function bakeNormals(renderer: WebGLRenderer) {
 export const normalModule: SurfaceModule = {
   uniforms: { uRockMap, uGroundMap, uMetalMap },
   pars: /* glsl */ `
-    uniform sampler2D uRockMap, uGroundMap, uMetalMap;
+    uniform sampler2D uGroundMap, uMetalMap;
     vec3 triW(vec3 n) { return triSharp(pow(abs(n), vec3(4.0))); }
     /** Slopes from three projections, back in the space of p. The fourth value is the map's blue channel. */
     vec4 triSlope(sampler2D t, vec3 p, vec3 w, float k) {
@@ -84,7 +84,12 @@ export const normalModule: SurfaceModule = {
       ground: /* glsl */ `
         if (uTNormal > 0.5) {
           vec2 q = vWPos.xz;
-          vec4 g = texture2D(uGroundMap, q * 0.21) * 2.0 - 1.0, f = texture2D(uGroundMap, q.yx * 0.055) * 2.0 - 1.0;
+          vec4 g = texture2D(uGroundMap, q * 0.21) * 2.0 - 1.0;
+          #ifdef LITE
+            vec4 f = g.yxwz;
+          #else
+            vec4 f = texture2D(uGroundMap, q.yx * 0.055) * 2.0 - 1.0;
+          #endif
           float lat = abs(vTrack.x);
           // Mud plates near water and in patches along the road, wind ripples on open sand.
           float plate = smoothstep(1.7, 0.35, vWPos.y) * 0.9;
@@ -96,21 +101,23 @@ export const normalModule: SurfaceModule = {
         }`,
       rock: /* glsl */ `
         if (uTNormal > 0.5) {
-          vec3 w = triW(sNor);
+          float soft = 1.0 - 0.65 * sandTop;
           #ifdef LITE
-            float where = broad;
+            soft *= mix(0.35, 1.0, smoothstep(0.36, 0.62, broad));
+            vec4 big = texture2D(uRockMap, vFace * 0.085);
+            vec2 e = (big.rg * 2.0 - 1.0) * 0.85;
+            if (viewDist < 40.0) e += (texture2D(uRockMap, vFace * 0.41 + 0.37).rg * 2.0 - 1.0) * 0.5;
+            vec3 T = normalize(vec3(sNor.z, 1e-3, -sNor.x)), B = cross(sNor, T);
+            bent = normalize(sNor + (T * e.x + B * e.y) * soft);
+            float high = big.b;
           #else
-            float where = triplanar(uNoise, sPos * 0.021 + 0.4, w, 0.021).a;
+            vec3 w = triW(sNor);
+            soft *= mix(0.35, 1.0, smoothstep(0.36, 0.62, triplanar(uNoise, sPos * 0.021 + 0.4, w, 0.021).a));
+            vec4 big = triSlope(uRockMap, sPos * 0.085, w, 0.085);
+            bent = normalize(sNor + (big.xyz * 0.85 + triSlope(uRockMap, sPos * 0.41 + 0.37, w, 0.41).xyz * 0.5) * soft);
+            float high = big.w;
           #endif
-          float patchy = smoothstep(0.36, 0.62, where), soft = (1.0 - 0.65 * sandTop) * mix(0.35, 1.0, patchy);
-          vec4 big = triSlope(uRockMap, sPos * 0.085, w, 0.085);
-          vec3 fine = vec3(0.0);
-          #ifdef LITE
-            if (viewDist < 45.0)
-          #endif
-          fine = triSlope(uRockMap, sPos * 0.41 + 0.37, w, 0.41).xyz;
-          bent = normalize(sNor + (big.xyz * 0.85 + fine * 0.5) * soft);
-          cavity = mix(0.55, 1.05, smoothstep(0.18, 0.55, big.w));
+          cavity = mix(0.55, 1.05, smoothstep(0.18, 0.55, high));
           base *= mix(1.0, cavity, soft); diffuseColor.rgb = base;
         }`,
       car: /* glsl */ `
@@ -119,7 +126,9 @@ export const normalModule: SurfaceModule = {
           float sheet = rough > 0.9 ? 0.0 : metal > 0.9 ? 0.16 : 0.5;
           vec4 m = triSlope(uMetalMap, sPos * 0.62, w, 0.62); vec3 s = m.xyz * sheet;
           // Rust is pitted: borrow the rock map at a fine scale.
+          #ifndef LITE
           s += triSlope(uRockMap, sPos * 1.9, w, 1.9).xyz * (rustMask * 0.55 + (rough > 0.9 ? 0.18 : 0.0));
+          #endif
           bent = normalize(sNor + s);
           float scr = m.w * step(rough, 0.9) * (1.0 - rustMask) * step(glow, 0.01);
           base = mix(base, vec3(0.55, 0.53, 0.50), scr * 0.5 * step(metal, 0.9)); diffuseColor.rgb = base;

@@ -66,16 +66,28 @@ const tests = {
       await frames(p, 330);
       const gone = () => game.mode === 'race' && !document.querySelector('.count').getAnimations().length && getComputedStyle(document.querySelector('.count')).opacity === '0';
       ok(name + ': GO is gone', await p.waitForFunction(gone, null, { timeout: 6000 }).then(() => true, () => false));
-      ok(name + ': accelerates by itself', await p.evaluate(() => game.cars[0].speed > 5));
       const c = await p.context().newCDPSession(p), touch = (type, touchPoints) => c.send('Input.dispatchTouchEvent', { type, touchPoints });
       const d = await p.locator('.t-drift').boundingBox(), D = pt(d.x + d.width / 2, d.y + d.height / 2, 2);
-      // Thumb lands well away from the drawn stick and slides towards the driver's right.
-      const A = up ? pt(150, 120, 1) : pt(120, 200, 1), B = up ? pt(150, 170, 1) : pt(170, 200, 1);
-      await touch('touchStart', [A]); await touch('touchStart', [A, D]); await touch('touchMove', [B, D]); await frames(p, 10);
-      ok(name + ': steers right while drifting', await p.evaluate(() => game.cars[0].controls.steer > 0.6 && game.cars[0].controls.drift));
+      // The round stick also drives: up is gas, down brakes and then reverses. [right, down] in the driver's view.
+      const o = up ? [150, 120] : [120, 200], P = (x, y) => (up ? pt(o[0] - y, o[1] + x, 1) : pt(o[0] + x, o[1] + y, 1));
+      // Browsers hand over finger moves with the next frame.
+      const settle = () => p.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
+      const read = () => p.evaluate(() => { const c = game.cars[0].controls; return { steer: c.steer, gas: c.throttle, brake: c.brake, drift: c.drift, v: game.cars[0].forward }; });
+      const hold = async (x, y, n = 3) => { await touch('touchMove', [P(x, y)]); await settle(); await frames(p, n); return read(); };
+      await touch('touchStart', [P(0, 0)]);
+      let r = await hold(0, -50, 90); ok(name + ': round, up = gas', r.gas === 1 && r.brake === 0 && Math.abs(r.steer) < 0.1 && r.v > 15, r.v.toFixed(0) + ' m/s');
+      r = await hold(40, -40); ok(name + ': round, up right = gas and right', r.gas > 0.9 && r.steer > 0.5);
       await p.screenshot({ path: `${out}/phone_${name}_race.png` });
+      r = await hold(-50, 0); ok(name + ': round, left = left with some gas', r.steer < -0.8 && r.gas > 0.4);
+      r = await hold(0, 60, 5); ok(name + ': round, down = brake', r.brake === 1 && r.gas === 0);
+      r = await hold(0, 60, 260); ok(name + ': round, still down = reverse', r.v < -2, r.v.toFixed(1) + ' m/s');
+      await touch('touchEnd', []); await frames(p, 2); r = await read(); ok(name + ': release', !r.steer && !r.gas && !r.brake);
+      await p.tap('.t-pause'); await p.tap('text=Slider, auto gas >> visible=true'); await p.tap('text=Resume'); await frames(p, 60);
+      ok(name + ': slider picked and saved', await p.evaluate(() => game.input.touch.mode === 'slider' && localStorage.getItem('rustline.stick') === 'slider'));
+      ok(name + ': slider accelerates by itself', (await read()).gas === 1);
+      await touch('touchStart', [P(0, 0)]); await touch('touchStart', [P(0, 0), D]); await touch('touchMove', [P(50, 0), D]); await settle(); await frames(p, 6); r = await read();
+      ok(name + ': slider steers right while drifting', r.steer > 0.6 && r.drift);
       await touch('touchEnd', []); await frames(p, 2);
-      ok(name + ': release', await p.evaluate(() => game.input.touch.steer === 0 && !game.input.touch.drift));
       const boxes = await p.evaluate(() => [...document.querySelectorAll('.touch button, .hud-pos, .hud-lap, .hud-time, .hud-speed, .stick')].map((e) => { const r = e.getBoundingClientRect(); return [e.className, r.left, r.top, r.right, r.bottom]; }));
       const hit = []; boxes.forEach((a, i) => boxes.slice(i + 1).forEach((q) => { if (a[1] < q[3] - 1 && q[1] < a[3] - 1 && a[2] < q[4] - 1 && q[2] < a[4] - 1) hit.push(a[0] + ' / ' + q[0]); }));
       ok(name + ': nothing overlaps', !hit.length, hit.join(', '));

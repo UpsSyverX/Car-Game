@@ -35,7 +35,7 @@ const [w, h] = size.split('x').map(Number);
           if (kind === 'at') {                            // drop the pack at lap fraction a, drive on
             const { track, terrain } = g.world, s = Number(a) * track.length;
             g.cars.forEach((c, i) => { const d = i ? s + [9, 17, -9, 26, 36][i - 1] : s; c.place(track, terrain, d, track.line[track.index(d)] + (i ? [3, -3, 2, 2, -2][i - 1] : 0)); const v = 30; c.vel.set(c.fx * v, 0, c.fz * v); });
-            g.chase.snap(g.cars[0]); auto(Number(rest[0] ?? 1.2));
+            g.race.start(g.cars); g.chase.snap(g.cars[0]); auto(Number(rest[0] ?? 1.2));
             if (rest.includes('nitro')) { g.cars.slice(0, 3).forEach((c) => { c.nitro = 1; }); for (let i = 0; i < 40; i++) { g.cars.slice(0, 3).forEach((c) => { c.boosting = true; }); g.effects.update(g.cars, g.chase.camera.position, 1 / 60); g.flames.update(1 / 60); } g.drivers.forEach((d) => { d.nitroHold = 9; }); }
             if (rest.includes('drift')) { g.setMode('race'); for (let i = 0; i < 70; i++) { Object.assign(g.input.touch, { active: true, steer: Number(rest[rest.indexOf('drift') + 1] ?? 1), drift: true }); g.uTime.value += 1 / 60; g.step(1 / 120); g.step(1 / 120); g.chase.chase(g.cars[0], g.cars[0].pos, 0, 1 / 60); g.effects.update(g.cars, g.chase.camera.position, 1 / 60); } g.input.touch.active = false; }
             const o = rest.find((x) => x.startsWith('cam=')); // cam=yaw/dist/height close-up of the car

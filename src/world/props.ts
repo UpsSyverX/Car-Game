@@ -24,6 +24,10 @@ function boulder(seed: number, detail: number): BufferGeometry {
     }
     p.setXYZ(i, v.x * r, v.y * r, v.z * r);
   }
+  // For the short phone shader: unrolled around the up axis.
+  const uv = new Float32Array(p.count * 2);
+  for (let i = 0; i < p.count; i++) { uv[i * 2] = Math.atan2(p.getX(i), Math.abs(p.getZ(i)) + 0.05) * 1.3; uv[i * 2 + 1] = p.getY(i) + p.getZ(i) * 0.4; }
+  g.setAttribute('aFace', new BufferAttribute(uv, 2));
   g.computeVertexNormals();
   return g;
 }
@@ -74,7 +78,7 @@ function gate(width: number): BufferGeometry {
   return b.build();
 }
 
-export interface Props { group: Group; boulders: { mesh: InstancedMesh; full: BufferGeometry; light: BufferGeometry }[]; debris: InstancedMesh[]; debrisCounts: number[] }
+export interface Props { group: Group; boulders: { mesh: InstancedMesh; full: BufferGeometry; light: BufferGeometry }[]; debris: InstancedMesh[]; debrisCounts: number[]; posts: { x: number; z: number; y: number; r: number }[] }
 
 export function buildProps(track: Track, terrain: Terrain, rocks: Rock[], rockMat: Material, solidMat: Material): Props {
   const group = new Group(), R = rng(21), L = track.length;
@@ -128,7 +132,7 @@ export function buildProps(track: Track, terrain: Terrain, rocks: Rock[], rockMa
   }
 
   // Direction boards on the outside of the sharper corners, tyre stacks on the inside.
-  const boards: Matrix4[] = [], stacks: Matrix4[] = [];
+  const boards: Matrix4[] = [], stacks: Matrix4[] = [], posts: Props['posts'] = [];
   for (let s = 60; s < L - 60; s += 13) {
     const i = track.index(s + 12), c = track.curv[i];
     if (Math.abs(c) < 0.011) continue;
@@ -136,10 +140,12 @@ export function buildProps(track: Track, terrain: Terrain, rocks: Rock[], rockMa
     track.at(s, out * w, P); P.y = terrain.height(P.x, P.z) - 0.1;
     if (P.y < 0) continue;
     const yaw = track.heading(s) + (out > 0 ? -0.45 : 0.45) + Math.PI;
+    posts.push({ x: P.x, y: P.y, z: P.z, r: 0.9 });
     boards.push(new Matrix4().compose(P, Q.setFromAxisAngle(UP, yaw), S.set(out > 0 ? 1 : -1, 1, 1)));
     if (R() < 0.6) {
       const wi = track.wall(i, -out) - 0.7;
       track.at(s, -out * wi, P); P.y = terrain.height(P.x, P.z) - 0.05;
+      posts.push({ x: P.x, y: P.y, z: P.z, r: 0.6 });
       stacks.push(new Matrix4().compose(P, Q.identity(), S.set(1, 1, 1)));
     }
   }
@@ -167,7 +173,7 @@ export function buildProps(track: Track, terrain: Terrain, rocks: Rock[], rockMa
   g.rotation.y = track.heading(0);
   g.castShadow = g.receiveShadow = true;
   group.add(g);
-  return { group, boulders, debris, debrisCounts };
+  return { group, boulders, debris, debrisCounts, posts };
 }
 
 function mirror(g: BufferGeometry) {

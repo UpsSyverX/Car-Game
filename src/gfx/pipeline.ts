@@ -1,6 +1,6 @@
 import {
   DepthTexture, HalfFloatType, LinearFilter, NearestFilter, RGBAFormat, Scene, ShaderMaterial, UnsignedIntType,
-  WebGLRenderTarget, type IUniform, type PerspectiveCamera, type WebGLRenderer,
+  RGBFormat, UnsignedInt101111Type, WebGLRenderTarget, type IUniform, type PixelFormat, type TextureDataType, type PerspectiveCamera, type WebGLRenderer,
 } from 'three';
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import type { Preset } from '../core/quality';
@@ -27,7 +27,7 @@ export class Pipeline {
   private readonly comp = hdrTarget();
   private readonly quad = new FullScreenQuad();
   private preset!: Preset;
-  private w = 1; private h = 1;
+  w = 1; h = 1;
 
   private readonly gtao = new Gtao();
   private readonly fog = new VolumetricFog();
@@ -79,7 +79,7 @@ export class Pipeline {
       depthTexture = new DepthTexture(1, 1, UnsignedIntType);
       depthTexture.minFilter = depthTexture.magFilter = NearestFilter;
     }
-    this.sceneRT = new WebGLRenderTarget(1, 1, { type: HalfFloatType, format: RGBAFormat, samples: p.msaa, ...(depthTexture ? { depthTexture } : { depthBuffer: true }) });
+    this.sceneRT = new WebGLRenderTarget(1, 1, { ...(p.lite ? this.compact() : { type: HalfFloatType, format: RGBAFormat }), samples: p.msaa, ...(depthTexture ? { depthTexture } : { depthBuffer: true }) });
     U.uDirect.value = +p.lite;
     this.output.uniforms.uFxaa.value = +(p.msaa === 0);
     this.gtao.configure(p);
@@ -87,6 +87,11 @@ export class Pipeline {
     this.bloom.configure(p.bloomLevels, p.lite);
     this.planar.configure(p.reflection);
     this.resize(this.w, this.h);
+  }
+
+  /** 32 bits per pixel instead of 64: half the memory traffic, which is what phones run out of first. */
+  private compact(): { type: TextureDataType; format: PixelFormat } {
+    return this.renderer.extensions.has('EXT_color_buffer_float') ? { type: UnsignedInt101111Type, format: RGBFormat } : { type: HalfFloatType, format: RGBAFormat };
   }
 
   /** Size in device pixels. */

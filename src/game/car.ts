@@ -1,6 +1,7 @@
 import { Euler, Quaternion, Vector3 } from 'three';
 import { clamp, damp, wrapAngle } from '../core/math';
 import type { CarSpec } from '../vehicles/cars';
+import type { Solid } from '../world/solid';
 import type { Terrain } from '../world/terrain';
 import type { Track, TrackPos } from '../world/track';
 
@@ -69,7 +70,7 @@ export class Car {
 
   private updateQuat() { this.quat.setFromEuler(E.set(this.pitch, this.yaw, this.roll, 'YXZ')); }
 
-  step(dt: number, track: Track, terrain: Terrain) {
+  step(dt: number, track: Track, terrain: Terrain, solid: Solid) {
     const c = this.controls, fx = this.fx, fz = this.fz;
     // Local frame: forward (fx, fz), left (fz, -fx). Positive steer input means right.
     let vf = this.vel.x * fx + this.vel.z * fz;
@@ -100,7 +101,9 @@ export class Car {
       accel -= 0.0011 * vf * Math.abs(vf);
       // Soft sand off the driven line, and shallow water.
       const off = clamp((Math.abs(this.track.lat) - 9.5) / 6, 0, 1);
-      accel -= vf * (off * 0.09 + this.wet * 0.1);
+      // Past the edge of the road the ground is loose: about half speed.
+      const wild = clamp((Math.abs(this.track.lat) - track.wall(this.track.i, this.track.lat) + 1) / 5, 0, 1);
+      accel -= vf * (off * 0.09 + wild * 0.46 + this.wet * 0.1);
     }
 
     // Drift: a held slide that keeps most of its speed.
@@ -175,8 +178,8 @@ export class Car {
     this.yaw = wrapAngle(this.yaw + this.yawRate * dt);
     this.pos.addScaledVector(this.vel, dt);
 
-    track.project(this.pos.x, this.pos.z, this.track.i, this.track);
-    this.wall(track);
+    this.rock(solid);
+    this.locate(dt, track);
 
     const depth = -terrain.height(this.pos.x, this.pos.z);
     const wet = clamp(depth / 0.2, 0, 1);
@@ -191,27 +194,39 @@ export class Car {
     this.updateQuat();
   }
 
+  /** Track position. Far from the road the nearest section can change, so the whole lap is searched now and then. */
+  private locate(dt: number, track: Track) {
+    const far = Math.abs(this.track.lat) > track.wall(this.track.i, this.track.lat) + 6;
+    this.search = far ? this.search - dt : 0.2;
+    const all = this.search <= 0;
+    if (all) this.search = 0.2;
+    track.project(this.pos.x, this.pos.z, all ? -1 : this.track.i, this.track);
+  }
+  private search = 0;
+
   addNitro(v: number) { this.nitro = Math.min(1, this.nitro + v); }
 
-  /** Rock walls on both sides of the road. */
-  private wall(track: Track) {
-    const { i, lat } = this.track, side = lat > 0 ? 1 : -1;
-    const limit = track.wall(i, side) - this.spec.half[1] - 0.25, over = Math.abs(lat) - limit;
-    if (over <= 0) return;
-    const nx = track.tz[i] * side, nz = -track.tx[i] * side; // points back to the road
-    this.pos.x += nx * over; this.pos.z += nz * over;
-    const vn = this.vel.x * nx + this.vel.z * nz;
-    if (vn < 0) {
+  /** Real rock faces, tested with one circle at each end of the car. */
+  private rock(solid: Solid) {
+    const r = this.spec.half[1], d = this.spec.half[0] - r;
+    if (solid.distance(this.pos.x, this.pos.z) > this.spec.half[0] + 1) return;
+    for (const k of [d, -d]) {
+      const x = this.pos.x + this.fx * k, z = this.pos.z + this.fz * k, over = r + 0.1 - solid.distance(x, z);
+      if (over <= 0) continue;
+      const [nx, nz] = solid.normal(x, z, N);
+      this.pos.x += nx * over; this.pos.z += nz * over;
+      const vn = this.vel.x * nx + this.vel.z * nz;
+      if (vn >= 0) continue;
       this.vel.x -= nx * vn * 1.25; this.vel.z -= nz * vn * 1.25;
-      const hit = -vn;
-      const scrub = clamp(1 - hit * 0.02, 0.62, 1);
+      const hit = -vn, scrub = clamp(1 - hit * 0.02, 0.62, 1);
       this.vel.x *= scrub; this.vel.z *= scrub;
-      // Nudge the nose along the wall so nobody gets stuck facing it.
-      const along = Math.atan2(track.tx[i], track.tz[i]), diff = wrapAngle(along - this.yaw);
-      if (Math.abs(diff) < 1.9) this.yaw += clamp(diff, -0.5, 0.5) * Math.min(0.3, 0.05 + hit * 0.02);
+      // Nudge the nose along the face so nobody gets stuck looking at it.
+      const s = this.fx * nz - this.fz * nx > 0 ? 1 : -1, diff = wrapAngle(Math.atan2(nz * s, -nx * s) - this.yaw);
+      if (this.forward > 0) this.yaw += clamp(diff, -0.5, 0.5) * Math.min(0.3, 0.05 + hit * 0.02);
       if (hit > 3) this.events.bump = Math.max(this.events.bump, clamp(hit / 18, 0, 1));
       this.events.scrape = 1;
     }
   }
 }
+const N: [number, number] = [0, 0];
 const E = new Euler();

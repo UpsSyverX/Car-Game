@@ -15,7 +15,7 @@ const [, , preset = 'low', out] = process.argv;
         const g = game, { track, terrain } = g.world, gl = g.renderer.getContext(), R = g.renderer, draw = g.pipeline.render;
         g.setQuality(preset); g.startRace(); g.screens.show(null);
         g.cars.forEach((c, i) => { const s = f * track.length + [0, 9, 17, -9, 26, 36][i]; c.place(track, terrain, s, track.line[track.index(s)] + [0, 3, -3, 2, 2, -2][i]); c.vel.set(c.fx * 30, 0, c.fz * 30); });
-        g.chase.snap(g.cars[0]); g.setMode('demo'); g.pipeline.render = () => {}; for (let i = 0; i < 60; i++) g.frame(1 / 60); g.setMode('race'); g.hud.clear();
+        g.race.start(g.cars); g.chase.snap(g.cars[0]); g.setMode('demo'); g.pipeline.render = () => {}; for (let i = 0; i < 60; i++) g.frame(1 / 60); g.setMode('race'); g.hud.clear();
         g.pipeline.render = draw; const px = new Uint8Array(4), done = () => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
         g.present(0); done();
         const ts = []; for (let i = 0; i < 7; i++) { R.info.reset(); const t = performance.now(); g.present(0); done(); ts.push(performance.now() - t); }

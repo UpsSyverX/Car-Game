@@ -2,7 +2,8 @@ import { BufferAttribute, BufferGeometry, Group, LOD, Material, Mesh, Vector3 } 
 import { clamp, fbm3, lerp, mod, noise2, noise3, rng, smoothstep, TAU } from '../core/math';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Terrain } from './terrain';
-import type { Track } from './track';
+import { SHOULDER, type Track } from './track';
+import type { SolidSource } from './solid';
 
 /** Horizontal rock layers. Shared by every cliff and mesa so the strata line up across the canyon. */
 interface Layer { y: number; out: number }
@@ -58,7 +59,7 @@ export class Cliffs {
     const face = (yy: number) => {
       const bx = t.x[i] + nx * w, bz = t.z[i] + nz * w, up = Math.max(0, yy - t.y[i]);
       const talus = 1.6 * (1 - smoothstep(0, 3.5, up));
-      return w + 0.4 - talus * 0.2 + ledge(yy) + carve(bx, yy, bz) * smoothstep(-1, 5, up + 1.5) + up * 0.1;
+      return w + SHOULDER + 0.4 - talus * 0.2 + ledge(yy) + carve(bx, yy, bz) * smoothstep(-1, 5, up + 1.5) + up * 0.1;
     };
     if (ring === 0) {
       h = Math.min(y, top);
@@ -78,7 +79,7 @@ export class Cliffs {
     const cols: number[] = [];
     for (let i = from; i < to; i += col) cols.push(i);
     cols.push(to);
-    const nr = rows.length + 3, pos = new Float32Array(cols.length * nr * 3), idx: number[] = [];
+    const nr = rows.length + 3, pos = new Float32Array(cols.length * nr * 3), uv = new Float32Array(cols.length * nr * 2), idx: number[] = [];
     const v = new Vector3(), tp = { i: 0, s: 0, lat: 0 }, t = this.track;
     cols.forEach((ci, c) => {
       const i = mod(ci, t.n);
@@ -89,23 +90,30 @@ export class Cliffs {
           // Never let a ridge cover another part of the lap.
           t.project(v.x, v.z, -1, tp);
           const clear = Math.abs(tp.lat) - t.wall(tp.i, tp.lat);
-          if (clear < 2) v.y = Math.min(v.y, this.terrain.height(v.x, v.z) - 3);
+          if (clear < SHOULDER + 2) v.y = Math.min(v.y, this.terrain.height(v.x, v.z) - 3);
         }
         const k = (c * nr + r) * 3;
         pos[k] = v.x; pos[k + 1] = v.y; pos[k + 2] = v.z;
+        // Metres along and up the face; over the rim it runs on with the depth.
+        uv[(c * nr + r) * 2] = ci * t.ds + side * 300; uv[(c * nr + r) * 2 + 1] = ring ? 80 + ring * 9 : v.y;
         if (c && r) {
           const a = (c - 1) * nr + r - 1, b = a + nr;
-          if (side > 0) idx.push(a, b, a + 1, a + 1, b, b + 1);
-          else idx.push(a, a + 1, b, b, a + 1, b + 1);
+          // Counter-clockwise as seen from the road.
+          if (side > 0) idx.push(a, a + 1, b, b, a + 1, b + 1);
+          else idx.push(a, b, a + 1, a + 1, b, b + 1);
         }
       }
     });
     const g = new BufferGeometry();
     g.setAttribute('position', new BufferAttribute(pos, 3));
+    g.setAttribute('aFace', new BufferAttribute(uv, 2));
     g.setIndex(idx);
     g.computeVertexNormals();
     return g;
   }
+
+  /** Full-detail rock, for collision. */
+  readonly solids: SolidSource[] = [];
 
   build(material: Material): Group {
     const g = new Group(), t = this.track, count = Math.round(t.n / CHUNK);
@@ -118,21 +126,24 @@ export class Cliffs {
         for (const l of LEVELS) {
           const geo = this.chunk(from, to, side, l.rows, l.col).translate(-lod.position.x, 0, -lod.position.z);
           geo.computeBoundingSphere();
+          if (l === LEVELS[0]) this.solids.push({ geometry: geo, x: lod.position.x, z: lod.position.z });
           const m = new Mesh(geo, material);
           m.castShadow = m.receiveShadow = true;
           lod.addLevel(m, l.dist, 0.05);
         }
         g.add(lod);
       }
-    g.add(this.arch(material));
+    const arch = this.arch(material);
+    this.solids.push({ geometry: arch.geometry, x: 0, z: 0, low: true });
+    g.add(arch);
     return g;
   }
 
   /** A natural rock arch across the canyon. */
   private arch(material: Material): Mesh {
     const t = this.track, i = t.index(t.archS), rad = 26, seg = 40, ringN = 16;
-    const pos: number[] = [], idx: number[] = [];
-    const span = Math.max(t.wL[i], t.wR[i]) + 4;
+    const pos: number[] = [], idx: number[] = [], uv: number[] = [];
+    const span = Math.max(t.wL[i], t.wR[i]) + SHOULDER + 3;
     const rx = -t.tz[i], rz = t.tx[i];
     for (let a = 0; a <= seg; a++) {
       const th = (a / seg) * Math.PI, cx = Math.cos(th) * span, cy = Math.sin(th) * rad * 0.62 - 1;
@@ -143,6 +154,7 @@ export class Cliffs {
         const x = t.x[i] + rx * lat + t.tx[i] * along, z = t.z[i] + rz * lat + t.tz[i] * along;
         const n = fbm3(x * 0.22, y * 0.3, z * 0.22, 3) * 1.1 + ledge(y) * 0.35;
         pos.push(x + rx * Math.cos(th) * Math.cos(ph) * n + t.tx[i] * Math.sin(ph) * n, y + Math.sin(th) * Math.cos(ph) * n, z + rz * Math.cos(th) * Math.cos(ph) * n + t.tz[i] * Math.sin(ph) * n);
+        uv.push(cx, y + along);
         if (a && b) {
           const p = (a - 1) * (ringN + 1) + b - 1, q = p + ringN + 1;
           idx.push(p, p + 1, q, q, p + 1, q + 1);
@@ -153,6 +165,7 @@ export class Cliffs {
     g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3));
     g.setIndex(idx);
     g.computeVertexNormals();
+    g.setAttribute('aFace', new BufferAttribute(new Float32Array(uv), 2));
     const m = new Mesh(g, material);
     m.castShadow = m.receiveShadow = true;
     return m;
@@ -164,7 +177,7 @@ export function buildMesas(track: Track, material: Material): Mesh {
   const R = rng(5), parts: BufferGeometry[] = [];
   const mesa = (x: number, z: number, radius: number, height: number) => {
     const seg = 44, rows = everyNth(radius > 90 ? 4 : 2).filter((y) => y < height);
-    const pos: number[] = [], idx: number[] = [], nr = rows.length + 2, sx = 0.7 + R() * 0.6, scale = height > 72 ? height / 72 : 1;
+    const pos: number[] = [], idx: number[] = [], uv: number[] = [], nr = rows.length + 2, sx = 0.7 + R() * 0.6, scale = height > 72 ? height / 72 : 1;
     for (let a = 0; a <= seg; a++) {
       const th = (a / seg) * TAU, cx = Math.cos(th), cz = Math.sin(th);
       const shape = 1 + 0.34 * noise2(cx * 1.7 + x, cz * 1.7 + z) + 0.12 * noise2(cx * 6 + x, cz * 6 + z);
@@ -176,6 +189,7 @@ export function buildMesas(track: Track, material: Material): Mesh {
         let rad = radius * shape * taper - (ledge(y / scale) + carve(x + cx * radius, y, z + cz * radius) * 0.7) * scale * smoothstep(0.1, 0.5, u);
         if (r === nr - 1) rad = 0;
         pos.push(x + cx * rad * sx, r === 0 ? -4 : y, z + (cz * rad) / sx);
+        uv.push(th * radius, r === nr - 1 ? y + radius : y);
         if (a && r) {
           const p = (a - 1) * nr + r - 1, q = p + nr;
           idx.push(p, p + 1, q, q, p + 1, q + 1);
@@ -186,6 +200,7 @@ export function buildMesas(track: Track, material: Material): Mesh {
     g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3));
     g.setIndex(idx);
     g.computeVertexNormals();
+    g.setAttribute('aFace', new BufferAttribute(new Float32Array(uv), 2));
     parts.push(g);
   };
   const tp = { i: 0, s: 0, lat: 0 };
