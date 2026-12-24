@@ -61,13 +61,14 @@ export class Game {
   private resetWait = 0;
   private record: number | null = Number(localStorage.getItem('rustline.best')) || null;
   private readonly eye = new Vector3();
+  private readonly look = new Vector3();
   private readonly touch;
   private readonly wipeLine = el('div.wipe', { hidden: true });
   private readonly demoName = el('div.demo-name', { hidden: true });
 
   constructor(readonly renderer: WebGLRenderer, ui: HTMLElement) {
-    initTechniques(renderer, this.world.scene);
-    this.pipeline = new Pipeline(renderer);
+    initTechniques(renderer, this.world);
+    this.pipeline = new Pipeline(renderer, this.world.shadows);
     for (const v of this.views) this.world.scene.add(v.group);
     this.world.scene.add(this.effects.skids.mesh);
     this.fxScene.add(this.effects.particles.mesh, this.flames.mesh);
@@ -192,6 +193,7 @@ export class Game {
       this.preset = p;
       this.pipeline.configure(p);
       this.world.configure(p);
+      this.world.shadows.configure(p);
       this.effects.particles.density = p.particles;
     }
     this.lab.setQuality(this.quality, p.off);
@@ -291,6 +293,8 @@ export class Game {
     this.effects.particles.flush();
     if (dt) this.flames.update(dt);
     this.world.updateLods(cam);
+    cam.getWorldDirection(this.look).setY(0).normalize();
+    this.world.shadows.follow(cars[0].pos, this.look);
     if (this.mode === 'race' || this.mode === 'countdown' || this.mode === 'finished')
       this.hud.update(cars[0], race.entries[0], race.position(cars[0]), cars.length, race.laps, race.time);
     const p = cars[0].controls, gas = p.throttle;

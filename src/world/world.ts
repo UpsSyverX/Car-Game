@@ -1,7 +1,8 @@
-import { DirectionalLight, LOD, Scene, type Camera } from 'three';
+import { DirectionalLight, LOD, Scene, type Camera, type Object3D } from 'three';
 import type { Preset } from '../core/quality';
 import { surface } from '../gfx/materials';
-import { SUN_COLOR, SUN_DIR, SUN_INTENSITY } from '../gfx/tech';
+import { SunShadows } from '../gfx/05-shadows';
+import { SUN_COLOR, SUN_INTENSITY } from '../gfx/tech';
 import { buildMesas, Cliffs } from './cliffs';
 import { buildProps, type Props } from './props';
 import { createSky } from './sky';
@@ -15,6 +16,9 @@ export class World {
   readonly terrain = new Terrain(this.track);
   readonly rocks: Rock[] = placeRocks(this.track);
   readonly sun = new DirectionalLight(SUN_COLOR, SUN_INTENSITY);
+  readonly shadows = new SunShadows(this.sun);
+  /** Rock masses that shade the canyon. */
+  readonly casters: Object3D[] = [];
   readonly solid = surface('car');
   readonly rockMat = surface('rock');
   readonly water;
@@ -25,11 +29,11 @@ export class World {
     const { scene, track, terrain } = this;
     const ground = surface('ground');
     scene.add(createSky(), terrain.build(ground));
-    scene.add(new Cliffs(track, terrain).build(this.rockMat), buildMesas(track, this.rockMat));
+    this.casters.push(new Cliffs(track, terrain).build(this.rockMat), buildMesas(track, this.rockMat));
+    scene.add(...this.casters);
     this.props = buildProps(track, terrain, this.rocks, this.rockMat, this.solid);
     this.water = buildWater(track, terrain);
     scene.add(this.props.group, this.water);
-    this.sun.position.copy(SUN_DIR).multiplyScalar(100);
     scene.add(this.sun, this.sun.target);
     scene.traverse((o) => {
       if (o instanceof LOD) { o.autoUpdate = false; this.lods.push({ lod: o, base: o.levels.map((l) => l.distance) }); }

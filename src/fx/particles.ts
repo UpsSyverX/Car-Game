@@ -1,7 +1,7 @@
 import { DynamicDrawUsage, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, PlaneGeometry, ShaderMaterial, CustomBlending, OneFactor, OneMinusSrcAlphaFactor, type IUniform } from 'three';
 import { COMMON_GLSL, commonUniforms, U } from '../gfx/tech';
 
-export const PARTICLE_HOOK: { pars: string; body: string; uniforms: Record<string, IUniform> } = { pars: '', body: '', uniforms: {} };
+export const PARTICLE_HOOK: { vertPars: string; vert: string; pars: string; body: string; uniforms: Record<string, IUniform> } = { vertPars: '', vert: '', pars: '', body: '', uniforms: {} };
 export const enum Puff { Dust = 0, Smoke = 1, Fire = 2, Spray = 3, Spark = 4 }
 
 /**
@@ -39,8 +39,10 @@ export class Particles {
       vertexShader: /* glsl */ `
         ${COMMON_GLSL}
         attribute vec4 aPos, aVel, aLook; // xyz+birth, velocity+life, size0, size1, type, seed
-        varying vec2 vUv; varying float vAge, vType, vSeed, vZ; varying vec3 vWPos;
+        varying vec2 vUv; varying float vAge, vType, vSeed, vZ; varying vec3 vWPos; varying float vLit;
+        ${PARTICLE_HOOK.vertPars}
         void main() {
+          vLit = 1.0;
           float t = uTime - aPos.w, k = t / max(aVel.w, 0.001);
           vAge = k; vType = aLook.z; vSeed = aLook.w; vUv = position.xy; vZ = 0.0; vWPos = aPos.xyz;
           if (k < 0.0 || k >= 1.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
@@ -49,6 +51,7 @@ export class Particles {
           vec3 p = aPos.xyz + aVel.xyz * (1.0 - exp(-drag * t)) / drag;
           p.y += wet ? -7.0 * t * t : fire ? 0.6 * t : 0.32 * t;
           if (!wet) p += vec3(1.5, 0.0, -0.8) * t * (fire ? 0.2 : 1.0);
+          ${PARTICLE_HOOK.vert}
           vec4 v = viewMatrix * vec4(p, 1.0);
           float size = mix(aLook.x, aLook.y, wet ? k : sqrt(k));
           float r = vSeed * 6.28 + (vSeed - 0.5) * t * 1.4;
@@ -61,7 +64,7 @@ export class Particles {
         ${COMMON_GLSL}
         #include <packing>
         uniform sampler2D uDepth; uniform vec2 uRes; uniform float uNear, uFar;
-        varying vec2 vUv; varying float vAge, vType, vSeed, vZ; varying vec3 vWPos;
+        varying vec2 vUv; varying float vAge, vType, vSeed, vZ, vLit; varying vec3 vWPos;
         ${PARTICLE_HOOK.pars}
         void main() {
           float d = length(vUv);

@@ -1,14 +1,18 @@
-import type { Scene, WebGLRenderer } from 'three';
+import type { WebGLRenderer } from 'three';
+import type { World } from '../world/world';
 import { bakeNoise, noiseModule } from './01-noise';
 import { bakeNormals, normalModule } from './02-normal';
 import { bakeEnvironment, roughnessModule } from './03-roughness';
+import { bakeSunMap, shadowModule } from './05-shadows';
+import { sssModule } from './06-sss';
 import { MODULES } from './materials';
 
 /** Importing this file registers every technique with the materials and passes. */
-MODULES.push(noiseModule, normalModule, roughnessModule);
+MODULES.push(noiseModule, normalModule, roughnessModule, shadowModule, sssModule);
 
-export function initTechniques(renderer: WebGLRenderer, scene: Scene) {
+export function initTechniques(renderer: WebGLRenderer, world: World) {
   bakeNoise(renderer);
   bakeNormals(renderer);
-  scene.environment = bakeEnvironment(renderer);
+  world.scene.environment = bakeEnvironment(renderer);
+  bakeSunMap(renderer, world.scene, world.casters);
 }

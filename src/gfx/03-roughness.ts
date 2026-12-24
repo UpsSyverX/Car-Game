@@ -15,14 +15,15 @@ export function bakeEnvironment(renderer: WebGLRenderer): Texture {
     varying vec3 vDir; uniform sampler2D uNoise; ${SKY_GLSL}
     void main() {
       vec3 d = normalize(vDir);
-      vec3 c = skyGradient(d);
+      // Less blue than the visible sky: canyon shade is filled by light bounced off red rock.
+      vec3 c = skyGradient(d) * mix(vec3(1.0), vec3(1.08, 0.86, 0.68), smoothstep(0.1, 0.7, d.y));
       // A ring of canyon walls, so chrome has a horizon to reflect and ambient light is not a full dome.
       float a = atan(d.x, d.z) / 6.2831853, sunSide = max(dot(normalize(d.xz), normalize(uSunDir.xz)), 0.0);
       float ridge = 0.12 + 0.34 * texture2D(uNoise, vec2(a, 0.31)).r - 0.14 * pow(sunSide, 6.0);
-      vec3 wall = mix(vec3(0.50, 0.20, 0.10), vec3(0.17, 0.075, 0.055), smoothstep(-0.5, 0.7, dot(normalize(d.xz), normalize(uSunDir.xz))));
+      vec3 wall = mix(vec3(0.78, 0.33, 0.16), vec3(0.27, 0.12, 0.08), smoothstep(-0.5, 0.7, dot(normalize(d.xz), normalize(uSunDir.xz))));
       wall *= 0.8 + 0.5 * texture2D(uNoise, vec2(0.4, d.y * 0.6)).r;
       c = mix(wall, c, smoothstep(ridge - 0.012, ridge + 0.012, d.y));
-      vec3 floorCol = vec3(0.36, 0.19, 0.105) * (0.75 + 0.5 * texture2D(uNoise, d.xz / max(-d.y, 0.05) * 0.12).r);
+      vec3 floorCol = vec3(0.46, 0.25, 0.14) * (0.75 + 0.5 * texture2D(uNoise, d.xz / max(-d.y, 0.05) * 0.12).r);
       c = mix(floorCol, c, smoothstep(-0.03, 0.0, d.y));
       gl_FragColor = vec4(c, 1.0);
     }`, { side: BackSide, vertexShader: 'varying vec3 vDir; void main() { vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }' });

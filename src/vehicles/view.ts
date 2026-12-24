@@ -1,6 +1,7 @@
-import { Euler, Group, InstancedMesh, Matrix4, Mesh, PlaneGeometry, Quaternion, Vector3, type Material } from 'three';
+import { Euler, Group, InstancedMesh, Matrix4, Mesh, MeshDepthMaterial, PlaneGeometry, Quaternion, Vector3, type Material } from 'three';
 import type { Car } from '../game/car';
 import { surface } from '../gfx/materials';
+import { commonUniforms } from '../gfx/tech';
 import { rng } from '../core/math';
 import { wheelGeometry } from './kit';
 
@@ -59,9 +60,7 @@ function makeFlag(wind: { value: Vector3 }): Mesh {
     // Only the outer part follows the cut, so the weave near the pole stays even.
     p.setX(i, x * (1 + (cut[row] + (R() - 0.5) * 0.03 - 1) * x * x));
   }
-  const mat = surface('flag', {
-    uniforms: { uWind: wind },
-    vertPars: /* glsl */ `
+  const vertPars = /* glsl */ `
       uniform vec3 uWind; varying vec2 vCloth;
       vec3 flagPos(vec2 q) {
         float sp = length(uWind), k = clamp(sp / 26.0, 0.0, 1.0);
@@ -75,7 +74,10 @@ function makeFlag(wind: { value: Vector3 }): Mesh {
         vec3 o = dir * x * (1.0 - 0.1 * abs(w)) + side * w;
         o.y += y + sin(x * 6.0 - f * 0.8) * 0.03 * x;
         return o;
-      }`,
+      }`;
+  const mat = surface('flag', {
+    uniforms: { uWind: wind },
+    vertPars,
     vertNormal: /* glsl */ `
       vCloth = position.xy;
       vec3 fp0 = flagPos(position.xy), fpx = flagPos(position.xy + vec2(0.02, 0.0)), fpy = flagPos(position.xy + vec2(0.0, 0.02));
@@ -87,6 +89,13 @@ function makeFlag(wind: { value: Vector3 }): Mesh {
   });
   const m = new Mesh(g, mat);
   m.frustumCulled = false;
-  m.receiveShadow = true;
+  m.castShadow = m.receiveShadow = true;
+  const depth = new MeshDepthMaterial();
+  depth.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, commonUniforms(), { uWind: wind });
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>\nuniform float uTime;\n${vertPars}`)
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed = flagPos(position.xy); vCloth = position.xy;');
+  };
+  m.customDepthMaterial = depth;
   return m;
 }

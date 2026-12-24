@@ -5,6 +5,7 @@ import {
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import type { Preset } from '../core/quality';
 import { AO_COMPOSITE, Gtao, setCameraUniforms } from './04-gtao';
+import type { SunShadows } from './05-shadows';
 import { applyTech, commonUniforms, COMMON_GLSL, U, type TechState } from './tech';
 
 export const PASS_VERT = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 1.0, 1.0); }';
@@ -40,7 +41,7 @@ export class Pipeline {
     vec3 toSRGB(vec3 c) { c = clamp(c, 0.0, 1.0); return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); }
     void main() { gl_FragColor = vec4(toSRGB(texture2D(tHdr, vUv).rgb), 1.0); }`);
 
-  constructor(private readonly renderer: WebGLRenderer) {}
+  constructor(private readonly renderer: WebGLRenderer, private readonly shadows: SunShadows) {}
 
   configure(p: Preset) {
     this.preset = p;
@@ -82,6 +83,7 @@ export class Pipeline {
   private draw(f: Frame, wanted: TechState, slice?: [number, number]) {
     const r = this.renderer, t = this.effective(wanted);
     applyTech(t);
+    this.shadows.enable(t.shadow);
     r.setRenderTarget(this.sceneRT);
     r.clear();
     r.render(f.scene, f.camera);
