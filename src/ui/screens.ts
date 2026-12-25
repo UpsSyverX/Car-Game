@@ -200,8 +200,8 @@ export class Screens {
     this.groupFlags.block(g.players.filter((p) => !p.me).map((p) => p.flag));
     const typing = this.groupName.contains(document.activeElement);
     this.friendsBody.replaceChildren(
-      el('div.row.tight', {}, shown, copy),
-      el('p', {}, 'Code ', el('b.code', {}, g.code), '. Friends open the link, or type the code under Play with friends.'),
+      ...(link ? [el('div.row.tight', {}, shown, copy)] : []),
+      el('p', {}, 'Code ', el('b.code', {}, g.code), link ? '. Friends open the link, or type the code under Play with friends.' : '. Friends open the game here and type it under Play with friends.'),
       ...(alone ? [el('p.note', { role: 'status' }, 'Nobody else is here yet. Check the code and that your friend has the group open. If you still do not meet, one of you should switch between Wi-Fi and mobile data: some networks block direct connections.')] : []),
       el('ul.players', {}, ...g.players.map((p, i) => { const dot = el('i'); dot.style.background = css(FLAGS[p.flag].color); return el('li', {}, dot, p.name + (p.me ? ' (you)' : ''), el('span', {}, i === 0 ? 'leads' : running && p.inRace === g.race?.id ? 'racing' : '')); })),
       el('div.row', {}, ...(leads ? [start] : [el('p.note', { role: 'status' }, running ? 'A race is on. You join the next one.' : `${g.leader?.name ?? 'The leader'} chooses the settings and starts the race.`)]), el('button.btn', { type: 'button', onclick: () => this.on.leaveGroup() }, 'Leave group')),

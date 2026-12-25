@@ -2,7 +2,25 @@
 
 Stand 25.12.2026. Die Bedingungen stammen aus einer Websuche, nicht aus einem Vertrag. Vor jeder Anmeldung auf der Seite selbst prüfen.
 
-`npm run pack` baut `store/scrapdash.zip`. Titelbild, Vorschau und vier Bilder liegen in diesem Ordner.
+Titelbild, Vorschau und vier Bilder liegen in diesem Ordner.
+
+## Pakete
+
+| Datei | Für |
+|---|---|
+| scrapdash-plain.zip | itch.io, Game Jolt, Wavedash, Kongregate, Armor Games, Addicting Games, JoltArcade, CoolGames. Ohne Werbung |
+| scrapdash-crazygames.zip | CrazyGames |
+| scrapdash-gamepix.zip | GamePix |
+| scrapdash-playgama.zip | Playgama |
+
+Diese vier brauchen Nummern, die es erst nach dem Anlegen des Spiels auf der Seite gibt. Dann bauen:
+
+- Y8: `ID=<App ID> ID2=<Game ID> npm run pack -- y8`
+- Lagged: `ID=<Dev ID> ID2=<Publisher ID> npm run pack -- lagged`
+- GameMonetize: `ID=<Game ID> npm run pack -- gamemonetize`
+- GameDistribution: `ID=<Game ID> npm run pack -- gamedistribution`
+
+Werbung kommt nur zwischen zwei Rennen, nie vor dem ersten, nie in Gruppenrennen, höchstens alle 3 Minuten. Spiel und Ton halten dabei an. Getestet mit nachgebauten Werbe-Skripten (`node tools/ads.cjs`), nicht mit echter Werbung: das geht erst in der Vorschau der jeweiligen Seite. Dort prüfen: erscheint die Werbung nach dem ersten beendeten Rennen bei "Race again", und läuft das Spiel danach weiter?
 
 ## Reihenfolge
 

@@ -16,6 +16,7 @@ import { TECHS, techState, U, type TechState } from '../gfx/tech';
 import { openNet, type Net } from '../net/channel';
 import { cleanCode, Group, newCode, openGroups, packCar } from '../net/group';
 import { ItemSlot, TOYS } from '../ui/item';
+import { Ads, LINKS } from '../portal/ads';
 import { Hud } from '../ui/hud';
 import { el } from '../ui/dom';
 import { Lab } from '../ui/lab';
@@ -64,6 +65,9 @@ export class Game {
   readonly snowfall = new Snowfall();
   readonly input = new Input();
   readonly audio = new GameAudio();
+  readonly ads = new Ads();
+  /** A race was driven to its end since the last break. */
+  private raced = false;
   readonly pipeline: Pipeline;
   readonly tech: TechState = techState(true);
   readonly auto = new AutoQuality();
@@ -120,7 +124,7 @@ export class Game {
     const setQuality = (m: QualityMode) => { store.set(slot, m); this.setQuality(m); };
     this.lab = new Lab(this.tech, () => void this.speedTest(), setQuality);
     this.screens = new Screens({
-      race: () => { this.goFullscreen(); void this.busy(() => this.startRace()); }, resume: () => this.setPaused(false), restart: () => this.startRace(), quit: () => this.quit(),
+      race: () => { this.goFullscreen(); void this.next(); }, resume: () => this.setPaused(false), restart: () => void this.next(), quit: () => this.quit(),
       lab: () => this.lab.toggle(), demo: () => this.startDemo(), mute: () => this.audio.toggleMute(), quality: setQuality,
       stick: (m) => { store.set('stick', m); setStick(m); },
       rules: (r) => this.setRules(r), look: (v) => this.setLook(v), view: (p) => this.view(p),
@@ -139,7 +143,7 @@ export class Game {
     if (matchMedia('(pointer: coarse)').matches) { this.input.touch.active = true; this.app.classList.add('is-touch'); }
     document.addEventListener('visibilitychange', () => {
       if (document.hidden && this.playing && !this.group) this.setPaused(true);
-      this.audio.suspend(document.hidden);
+      this.audio.suspend(document.hidden || this.ads.open);
     });
     addEventListener('resize', () => { if (!(document.activeElement instanceof HTMLInputElement)) this.seen = this.visible(); this.resize(); });
     for (const e of ['resize', 'scroll']) visualViewport?.addEventListener(e, () => { this.alert = performance.now() + 700; });
@@ -156,6 +160,8 @@ export class Game {
     this.screens.setRules(this.rules);
     this.screens.setLook(this.look);
     this.toMenu();
+    this.ads.onOpen = (open) => { this.audio.suspend(open || document.hidden); };
+    this.ads.ready();
     // A shared link carries the group's code.
     const invited = /^#room-([a-z0-9]{3,12})$/.exec(location.hash)?.[1];
     if (invited) { this.screens.show('friends'); void this.enterGroup(invited); }
@@ -313,7 +319,7 @@ this.alone = !fresh && g.players.length < 2;
   private drawGroup() {
     const g = this.group!, base = document.querySelector<HTMLMetaElement>('meta[name="share-url"]')?.content;
     this.screens.setRules(g.rules);
-    this.screens.drawGroup(g, `${base || location.href.split('#')[0]}#room-${g.code}`, this.alone);
+    this.screens.drawGroup(g, LINKS ? `${base || location.href.split('#')[0]}#room-${g.code}` : '', this.alone);
   }
   private onGroup() {
     const g = this.group;
@@ -411,6 +417,7 @@ this.alone = !fresh && g.players.length < 2;
   private setMode(m: Mode) {
     this.mode = m; this.modeTime = 0; this.paused = false;
     this.input.driving = m === 'race' || m === 'countdown';
+    this.ads.playing(m === 'race');
     this.hud.root.hidden = m === 'menu' || m === 'demo' || m === 'finished';
     this.touch.hidden = !this.input.touch.active || !(m === 'race' || m === 'countdown');
     this.slot.root.hidden = !this.rules.items || !(m === 'race' || m === 'countdown');
@@ -425,6 +432,11 @@ this.alone = !fresh && g.players.length < 2;
     this.grid(); this.setMode('menu'); this.screens.show('menu');
   }
   private quit() { if (this.group) this.backToGroup(); else this.toMenu(); }
+  /** A new solo race. Between two races there may be an ad, never before the first one. */
+  private async next() {
+    if (this.raced) { this.raced = false; const l = this.screens.loading; l.hidden = false; try { await this.ads.break(); } finally { l.hidden = true; } }
+    await this.busy(() => this.startRace());
+  }
   startRace() {
     if (this.group) return;
     this.loadMap(this.rules.map);
@@ -434,6 +446,7 @@ this.alone = !fresh && g.players.length < 2;
   startDemo() { this.grid(); this.demoTime = 0; this.setMode('demo'); this.screens.show(null); this.lab.root.hidden = true; }
 
   private finish() {
+    this.raced = !this.group;
     const e = this.race.entries[0], best = Math.min(...e.laps);
     this.hud.banner('Finish');
     this.audio.lap();
@@ -451,6 +464,7 @@ this.alone = !fresh && g.players.length < 2;
     if (this.mode !== 'race' && this.mode !== 'countdown') return;
     this.paused = p;
     this.input.driving = !p;
+    this.ads.playing(!p && this.mode === 'race');
     this.touch.hidden = p || !this.input.touch.active;
     this.slot.root.hidden = p || !this.rules.items;
     this.screens.show(p ? 'pause' : null);
@@ -598,6 +612,7 @@ this.alone = !fresh && g.players.length < 2;
 
   /** One rendered frame. `dt` is real time in seconds. */
   frame(dt: number) {
+    if (this.ads.open) return;
     const began = performance.now();
     this.advance(dt);
     // This page's own code; the rest of a slow frame is the graphics chip.

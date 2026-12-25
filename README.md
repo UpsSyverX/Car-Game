@@ -23,6 +23,8 @@ The finished game is in `docs/`, ready for GitHub Pages: in the repository open 
 
 After changing the code, `npm run site` refreshes `docs/`.
 
+`npm run pack` builds upload packages for game sites into `store/`. Each package carries at most one site's ad script (`src/portal/ads.ts`); the normal build has none.
+
 ## Controls
 
 | | Keyboard | Gamepad | Touch |
