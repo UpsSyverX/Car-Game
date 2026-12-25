@@ -80,7 +80,7 @@ The leader mostly gets the ones that stay, the back of the field rockets and now
 | Mudvine | A mud track through a jungle swamp, in the rain: fog on the pools, reeds, moss, frogs |
 | Kestrel Ring | A race circuit in green country, with stands, pits and barriers |
 
-The start page has three buttons: **Play**, **Play with friends** and **Settings**. Under Play you pick the track, laps, top speed, computer rivals and item cubes. In the settings, next to graphics, sound and steering, you choose the main paint (the rust stays) and the colour of your flag. Every car in a race flies another colour.
+The start page has two buttons, **Play** and **Play with friends**, and a gear wheel for the settings. Under Play you pick the track, laps, top speed, computer rivals and item cubes. In the settings, next to graphics, sound and steering, you choose the main paint (the rust stays) and the colour of your flag. Every car in a race flies another colour.
 
 ## Playing with friends
 

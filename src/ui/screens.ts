@@ -47,6 +47,15 @@ function outline(m: MapDef): SVGElement {
   svg.append(path);
   return svg;
 }
+/** Gear wheel: eight teeth and a hole. */
+function gear(): SVGElement {
+  const ns = 'http://www.w3.org/2000/svg', svg = document.createElementNS(ns, 'svg'), path = document.createElementNS(ns, 'path'), n = 8, pts: string[] = [];
+  for (let i = 0; i < n; i++) for (const [at, r] of [[-0.3, 34], [-0.19, 47], [0.19, 47], [0.3, 34]]) { const a = ((i + at) / n) * Math.PI * 2; pts.push(`${(Math.sin(a) * r).toFixed(1)} ${(-Math.cos(a) * r).toFixed(1)}`); }
+  svg.setAttribute('viewBox', '-50 -50 100 100'); svg.setAttribute('aria-hidden', 'true');
+  path.setAttribute('d', `M${pts.join('L')}ZM15 0A15 15 0 1 0 -15 0A15 15 0 1 0 15 0Z`); path.setAttribute('fill-rule', 'evenodd');
+  svg.append(path);
+  return svg;
+}
 function mapCards(pick: (id: MapId) => void) {
   const btns = MAPS.map((m) => {
     const b = el<'button'>('button.map', { type: 'button', 'aria-pressed': 'false', title: m.blurb, onclick: () => pick(m.id) }, outline(m), el('span', {}, m.name));
@@ -105,8 +114,8 @@ export class Screens {
     this.cards = mapCards((id) => on.rules({ ...this.rules, map: id }));
     const menu = el('section.screen.menu', { 'aria-label': 'Start page' },
       el('div.turn-hint', {}, 'Turn your phone sideways'),
-      el('h1', {}, 'SCRAPDASH'),
-      el('nav', {}, btn('Play', () => this.show('setup'), '.main'), btn('Play with friends', () => this.show('friends')), btn('Settings', () => this.show('settings'))));
+      el('header', {}, el('h1', {}, 'SCRAPDASH'), el('button.gear', { type: 'button', 'aria-label': 'Settings', title: 'Settings', onclick: () => this.show('settings') }, gear())),
+      el('nav', {}, btn('Play', () => this.show('setup'), '.main'), btn('Play with friends', () => this.show('friends'))));
 
     this.paints = swatches('Paint', PAINTS, (i) => this.setLook({ ...this.look, paint: i }, true));
     const nameBox = (id: string) => { const n: HTMLInputElement = el<'input'>('input', { type: 'text', maxlength: '16', id, autocomplete: 'off', placeholder: 'Driver', oninput: () => { this.look = { ...this.look, name: n.value.trim().slice(0, 16) }; on.look(this.look); } }); this.names.push(n); return n; };
@@ -156,7 +165,7 @@ export class Screens {
     this.myCar.hidden = this.from === 'pause';
     this.open = which;
     for (const k in this.el) this.el[k as Screen].hidden = k !== which;
-    if (which) (this.el[which].querySelector<HTMLButtonElement>('.main:not([hidden])') ?? this.el[which].querySelector<HTMLButtonElement>('header button'))?.focus({ preventScroll: true });
+    if (which) (this.el[which].querySelector<HTMLButtonElement>('.main:not([hidden])') ?? this.el[which].querySelector<HTMLButtonElement>('header button'))?.focus({ preventScroll: true, focusVisible: false } as FocusOptions);
     else (document.activeElement as HTMLElement | null)?.blur?.();
     if (which === 'setup' || which === 'settings' || which === 'friends') this.on.view(which);
     else if (was && which === 'menu') this.on.view(null);
