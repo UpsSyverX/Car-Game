@@ -50,5 +50,7 @@ export function bakeTexture(renderer: WebGLRenderer, size: number, body: string,
   q.render(renderer);
   renderer.setRenderTarget(null);
   m.dispose(); q.dispose();
+  // Letting go of the picture must let go of the target that holds it, or its memory stays taken.
+  rt.texture.addEventListener('dispose', () => rt.dispose());
   return rt.texture;
 }

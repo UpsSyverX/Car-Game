@@ -37,17 +37,15 @@ After changing the code, `npm run site` refreshes `docs/`.
 | Use the item | E or Enter | Left bumper | The coloured box |
 | Put the car back on the track | R | Y | R |
 | Pause | Esc or P | Start | II |
-| Graphics Lab | G | Back | Button in the menu |
-| Demo mode | V | | Button in the menu |
-| Mute | M | | Button in the menu |
+| Mute | M | | In the settings |
 
 Drifting and passing close to other cars fill the nitro meter.
 
-For touch there is a second kind of steering, chosen in the menu or on the pause screen: a sideways slider with automatic gas and a Brake button.
+For touch there is a second kind of steering, chosen in the settings: a sideways slider with automatic gas and a Brake button.
 
 You can leave the road. Loose ground beside it is about half as fast, and where there are no cliffs the desert is open. Cutting off a whole section of the lap does not count: press R to go back. 135 m from the road the car is put back by itself.
 
-On a phone held upright the game lies on its side, so turn the phone. Where the browser allows it, Start race also goes fullscreen.
+On a phone held upright the game lies on its side, so turn the phone. Where the browser allows it, Start also goes fullscreen.
 
 ## Item cubes
 
@@ -69,7 +67,7 @@ Two of them belong to the map:
 | Mudvine | Rotten stump | Log |
 | Kestrel Ring | Traffic cone | Runaway wheel |
 
-The leader mostly gets the ones that stay, the back of the field rockets and now and then a star. After a spin a car is safe for two seconds. **Item cubes: Off** in the race settings gives a plain race; best laps are kept separately. In a group everyone sees the same items.
+The leader mostly gets the ones that stay, the back of the field rockets and now and then a star. After a spin a car is safe for two seconds. **Item cubes: Off** under **Play** gives a plain race; best laps are kept separately. In a group everyone sees the same items.
 
 ## Tracks
 
@@ -82,7 +80,7 @@ The leader mostly gets the ones that stay, the back of the field rockets and now
 | Mudvine | A mud track through a jungle swamp, in the rain: fog on the pools, reeds, moss, frogs |
 | Kestrel Ring | A race circuit in green country, with stands, pits and barriers |
 
-Laps, top speed and the number of computer rivals can be set for every race. In the garage you choose the main paint (the rust stays) and the colour of your flag. Every car in a race flies another colour.
+The start page has three buttons: **Play**, **Play with friends** and **Settings**. Under Play you pick the track, laps, top speed, computer rivals and item cubes. In the settings, next to graphics, sound and steering, you choose the main paint (the rust stays) and the colour of your flag. Every car in a race flies another colour.
 
 ## Playing with friends
 
@@ -105,7 +103,7 @@ Hold it sideways. The stick stays in its place at the lower left; a thumb anywhe
 
 ## Graphics
 
-**G** opens the Graphics Lab, with a switch for each technique plus All off and All on. **V** starts demo mode: the car drives itself and the techniques come on one by one, every three seconds, behind a vertical wipe.
+Add `?lab` to the address to look under the bonnet. **G** (or a button in the settings) then opens the Graphics Lab, with a switch for each technique plus All off and All on. **V** starts demo mode: the car drives itself and the techniques come on one by one, every three seconds, behind a vertical wipe.
 
 ![All off and All on](docs/off-on.jpg)
 
@@ -164,7 +162,7 @@ npm run build
 node tools/fps.cjs
 ```
 
-The Graphics Lab also shows the live frame rate, and its **Speed test** switches off one thing at a time for 25 seconds. The line that gets faster names what holds the device back.
+The Graphics Lab (`?lab`) also shows the live frame rate, and its **Speed test** switches off one thing at a time for 25 seconds. The line that gets faster names what holds the device back.
 
 ## Tools
 
@@ -173,6 +171,7 @@ These need [Playwright](https://playwright.dev), which is not a dependency of th
 | Command | |
 |---|---|
 | `node tools/sim.mjs` | Races six computer drivers without a browser and on every track and prints the lap times (no Playwright needed) |
+| `PORT=5173 node tools/bots.cjs [races] [first] [pages]` | Lets bots with ten driving styles race through the real game, 500 races by default, and reports stuck cars, wrong lap counts, broken menus and the like. Each race can be repeated by its number |
 | `node tools/play.cjs <dir>` | Plays a full race with real key events, from the menu to the results and restart |
 | `node tools/shot.cjs <dir> <scenes> <techniques> <preset>` | Repeatable screenshots |
 | `PORT=5173 node tools/ui.cjs <dir>` | Checks the Lab, demo mode, gamepad, touch and presets against a running dev server |

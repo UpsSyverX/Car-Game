@@ -50,7 +50,7 @@ const ok = (name, v, extra = '') => { if (!v) bad++; console.log(v ? 'ok  ' : 'F
     if (blocked) await new Promise((r) => setTimeout(r, 3000));
     const flags = await A.evaluate(() => game.group.players.map((p) => p.flag)); ok('everyone has another flag', new Set(flags).size === 3, flags.join());
     ok('only the leader can start', (await A.isVisible('text=Start race')) && !(await B.isVisible('text=Start race')) && !(await C.isVisible('text=Start race')));
-    await A.click('.panel.wide .map:has-text("Frost Pass")'); await A.click('[aria-label=Laps] >> visible=true >> text="1"'); await A.click('[aria-label="Top speed"] >> visible=true >> text=240'); await A.click('[aria-label="Computer rivals"] >> visible=true >> text="2"');
+    await A.click('.map:has-text("Frost Pass") >> visible=true'); await A.click('[aria-label=Laps] >> visible=true >> text="1"'); await A.click('[aria-label="Top speed"] >> visible=true >> text=240'); await A.click('[aria-label="Computer rivals"] >> visible=true >> text="2"');
     await B.waitForFunction(() => { const r = game.group.rules; return r.map === 'snow' && r.laps === 1 && r.top === 240 && r.rivals === 2; }, null, { timeout: 5000 }); ok('settings reach the others', true);
     await shot(A, 'leader'); await shot(B, 'phone');
     ok('everyone sees three players', (await Promise.all([A, B, C].map((p) => p.locator('.players li').count()))).every((n) => n === 3));

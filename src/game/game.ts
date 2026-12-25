@@ -76,6 +76,8 @@ export class Game {
   readonly hud = new Hud();
   readonly lab: Lab;
   readonly screens: Screens;
+  /** Graphics Lab and demo mode, for a look under the bonnet: only with ?lab in the address. */
+  private readonly showcase: boolean;
 
   /** Exposed for the test scripts. */
   readonly uTime = U.uTime;
@@ -123,6 +125,7 @@ export class Game {
     this.quality = saved && (saved === 'auto' || (saved in PRESETS && (saved as string) !== 'mini')) ? saved : 'auto';
     const setQuality = (m: QualityMode) => { store.set(slot, m); this.setQuality(m); };
     this.lab = new Lab(this.tech, () => void this.speedTest(), setQuality);
+    this.showcase = new URLSearchParams(location.search).has('lab');
     this.screens = new Screens({
       race: () => { this.goFullscreen(); void this.next(); }, resume: () => this.setPaused(false), restart: () => void this.next(), quit: () => this.quit(),
       lab: () => this.lab.toggle(), demo: () => this.startDemo(), mute: () => this.audio.toggleMute(), quality: setQuality,
@@ -130,7 +133,7 @@ export class Game {
       rules: (r) => this.setRules(r), look: (v) => this.setLook(v), view: (p) => this.view(p),
       createGroup: () => void this.enterGroup(newCode(), true), joinGroup: (c) => void this.enterGroup(cleanCode(c)), leaveGroup: () => this.leaveGroup(),
       startGroup: () => { this.goFullscreen(); this.group?.call(); }, backToGroup: () => this.backToGroup(),
-    }, this.audio.muted);
+    }, this.audio.muted, this.showcase);
     const setStick = (m: StickMode) => { this.input.touch.mode = m; this.app.classList.toggle('round', m === 'round'); this.screens.setStick(m); };
     setStick(store.get('stick') === 'slider' ? 'slider' : 'round');
     this.touch = touchControls(this.input, () => this.act('pause'), () => this.act('reset'));
@@ -477,11 +480,12 @@ this.alone = !fresh && g.players.length < 2;
     if (a === 'pause') {
       if (this.mode === 'demo') this.toMenu();
       else if (this.mode === 'menu') { if (this.screens.current !== 'menu') this.screens.show('menu'); }
+      else if (this.paused && this.screens.current === 'settings') this.screens.back();
       else this.setPaused(!this.paused);
     } else if (a === 'reset') { if (this.mode === 'race' && !this.paused && this.resetWait <= 0) this.resetCar(this.cars[0]); }
     else if (a === 'item') { if (this.mode === 'race' && !this.paused) this.items.use(this.cars[0], this.racers[0].id, this.race.time); }
-    else if (a === 'lab') { if (this.mode !== 'demo') this.lab.toggle(); }
-    else if (a === 'demo') { if (this.mode === 'demo') this.toMenu(); else if (!this.group) this.startDemo(); }
+    else if (a === 'lab') { if (this.showcase && this.mode !== 'demo') this.lab.toggle(); }
+    else if (a === 'demo') { if (this.mode === 'demo') this.toMenu(); else if (this.showcase && !this.group) this.startDemo(); }
     else if (a === 'mute') this.screens.setMuted(this.audio.toggleMute());
   }
 
@@ -592,9 +596,17 @@ this.alone = !fresh && g.players.length < 2;
     if (this.rules.items && (this.mode === 'race' || this.mode === 'finished')) this.items.step(dt, cars, this.ids, t, (c) => race.position(c), (i) => this.racers[i].kind === 'ai');
     if (moving) for (const c of cars) if (!c.net && Math.abs(c.track.lat) > ROAM) { this.resetCar(c); if (!c.index) this.hud.toast('Back on the road'); }
     if (moving) race.step(dt);
+    this.wedge(dt);
     this.handleEvents(dt);
   }
   private revving = 0;
+  /** Pushing the pedals for three seconds without getting anywhere: say how to get out. */
+  private wedge(dt: number) {
+    const p = this.cars[0], c = p.controls;
+    if (this.mode !== 'race' || !(c.throttle || c.brake) || p.pos.distanceTo(this.wedged) > 4) { this.wedged.copy(p.pos); this.wedgeTime = 0; return; }
+    if ((this.wedgeTime += dt) > 3) { this.wedgeTime = 0; this.hud.toast('Stuck? Press R'); }
+  }
+  private readonly wedged = new Vector3(); private wedgeTime = 0;
   private ids: string[] = [];
 
   private handleEvents(dt: number) {
@@ -655,7 +667,7 @@ this.alone = !fresh && g.players.length < 2;
   present(dt: number) {
     const { cars, chase, race } = this, time = U.uTime.value;
     this.views.forEach((v, i) => { v.update(dt); if (!this.frozen) v.group.position.addScaledVector(cars[i].vel, this.acc); });
-    if (this.mode === 'menu') chase.orbit(cars[0].pos, time, this.panel === 'garage');
+    if (this.mode === 'menu') chase.orbit(cars[0].pos, time, this.panel === 'settings');
     else if (dt || this.mode === 'countdown') chase.chase(cars[0], this.views[0].group.position, time, dt);
     const cam = chase.camera;
     cam.updateMatrixWorld();

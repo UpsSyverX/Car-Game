@@ -55,7 +55,7 @@ export class ChaseCamera {
 
   /** Slow orbit used behind the menu. */
   orbit(pos: Vector3, time: number, close = false) {
-    // In the garage the camera walks all the way round.
+    // In the settings, where the paint is chosen, the camera walks all the way round.
     this.walk += ((close ? 1 : 0) - this.walk) * 0.06;
     const a = close ? 2.3 + time * 0.25 : 2.55 + Math.sin(time * 0.13) * 0.55, d = 6.4 - this.walk * 0.7;
     P.set(pos.x + Math.sin(a) * d, pos.y + 1.35 + 0.35 * Math.sin(time * 0.21), pos.z + Math.cos(a) * d);

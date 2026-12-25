@@ -48,7 +48,6 @@ canvas#view { position: absolute; inset: 0; width: 100%; height: 100%; display: 
 /* Screens */
 .screen { position: absolute; inset: 0; pointer-events: auto; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; gap: 26px; padding: 34px max(6cqw, var(--pad)); overflow-y: auto; touch-action: pan-x pan-y; }
 .screen::before { content: ''; position: fixed; inset: 0; z-index: -1; pointer-events: none; }
-.pause .field { grid-template-columns: 74px auto; align-items: center; justify-content: start; }
 .pause::before, .results::before { background: linear-gradient(90deg, rgb(20 12 9 / 0.88), rgb(20 12 9 / 0.72) min(680px, 70%), transparent min(1100px, 130%)); }
 .screen h1 { font-size: clamp(44px, 8.6cqw, 124px); line-height: 0.86; letter-spacing: -0.065em; font-weight: 900; margin-left: -0.04em; }
 .screen h2 { font-size: clamp(34px, 4.4cqw, 60px); line-height: 0.95; letter-spacing: -0.05em; font-weight: 900; }
@@ -79,12 +78,12 @@ input::placeholder { color: rgb(255 255 255 / 0.55); }
 .keys { display: grid; grid-template-columns: auto 1fr; gap: 7px 18px; font-size: 15px; font-weight: 600; color: var(--soft); }
 .keys b { color: #fff; font-weight: 800; }
 
-/* Start page: the car and the chosen track are the picture; everything else sits at the edges. */
+/* Start page: the car and the chosen track are the picture; three buttons, nothing else. */
 .menu { justify-content: space-between; align-items: stretch; padding: max(28px, var(--st)) var(--pad) max(28px, var(--sb)); }
 .menu::before { background: linear-gradient(180deg, rgb(14 10 9 / 0.62), transparent 34%), linear-gradient(0deg, rgb(14 10 9 / 0.82), rgb(14 10 9 / 0.45) 24%, transparent 48%); }
-.menu header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
-.menu nav { display: flex; }
-.menu .bottom { display: grid; gap: 20px; justify-items: start; }
+.menu nav { display: grid; gap: 12px; width: 270px; }
+.menu nav .btn { text-align: left; font-size: 20px; padding: 15px 24px; }
+.menu nav .btn.main { font-size: 28px; padding: 18px 24px; }
 .maps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; width: min(100%, 860px); }
 .map { position: relative; display: block; height: clamp(76px, 17cqh, 132px); padding: 0; border: 0; border-radius: 10px; overflow: hidden; text-align: left; background: linear-gradient(180deg, var(--m0), var(--m1) 62%); }
 .map svg { position: absolute; inset: 8px 10px 30px auto; width: 58%; height: calc(100% - 38px); }
@@ -101,6 +100,10 @@ input::placeholder { color: rgb(255 255 255 / 0.55); }
 .panel header { display: flex; width: 100%; justify-content: space-between; align-items: center; gap: 12px; }
 .panel h2 { font-size: 32px; letter-spacing: -0.04em; }
 .panel .btn.main { font-size: 19px; padding: 15px 28px; }
+/* Start stays in reach while the choices above it scroll. */
+.go { --end: max(20px, var(--sb)); position: sticky; bottom: calc(-1 * var(--end)); flex: none; width: calc(100% + 52px); margin: auto -26px calc(-1 * var(--end)); padding: 12px 26px var(--end); background: rgb(22 14 11 / 0.96); }
+.panel.setup { gap: 15px; padding-top: max(18px, var(--st)); padding-bottom: max(20px, var(--sb)); }
+.go .btn { width: 100%; }
 .panel .maps { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
 .panel .map { height: 74px; } .panel .map span { font-size: 14px; padding: 5px 9px 6px; } .panel .map svg { inset: 5px 8px 26px auto; height: calc(100% - 31px); }
 .swatches { display: flex; flex-wrap: wrap; gap: 10px; }
@@ -206,7 +209,8 @@ table.results { border-collapse: collapse; font-size: 20px; font-variant-numeric
   .btn.quiet { padding: 12px; }
   .btn.main, .panel .btn.main { font-size: 18px; padding: 13px 26px; }
   .menu { padding: max(12px, var(--st)) var(--pad) max(14px, var(--sb)); }
-  .menu .bottom { gap: 12px; }
+  .menu nav { display: flex; width: auto; gap: 10px; }
+  .menu nav .btn, .menu nav .btn.main { font-size: 17px; padding: 14px 22px; }
   .maps { gap: 8px; }
   .map span { font-size: 14px; padding: 5px 9px 6px; }
   .panel { gap: 14px; padding-top: max(14px, var(--st)); }
@@ -225,6 +229,18 @@ table.results { border-collapse: collapse; font-size: 20px; font-variant-numeric
 .is-touch .hud-speed { top: var(--top); bottom: auto; font-size: 42px; width: 132px; }
 .is-touch .nitro { height: 8px; margin-top: 7px; }
 .is-touch .hud-pop { bottom: auto; top: 21%; font-size: 20px; }
+/* Little height: tracks in one row, the other choices two by two, so everything is seen at once or peeks out. */
+@container (max-height: 480px) {
+  .panel.setup { width: 100%; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: start; gap: 9px 18px; padding: max(8px, var(--st)) var(--pad) max(8px, var(--sb)); }
+  .setup header, .setup .field:has(.maps), .go { grid-column: 1 / -1; }
+  .setup header .btn { padding: 8px 12px; }
+  .setup .maps { grid-template-columns: repeat(4, minmax(0, 1fr)); width: 100%; }
+  .setup .map { height: 58px; }
+  .setup .field { gap: 4px; }
+  .setup .seg button { padding: 7px 12px; min-width: 40px; }
+  .go { --end: max(8px, var(--sb)); width: calc(100% + 2 * var(--pad)); margin: 0 calc(-1 * var(--pad)) calc(-1 * var(--end)); padding: 8px var(--pad) var(--end); }
+  .panel .go .btn.main { padding: 10px; }
+}
 /* Safari held sideways with its bars and tabs leaves very little height. */
 @container (max-height: 290px) {
   .is-touch .hud { --top: max(6px, var(--st)); }
@@ -236,9 +252,9 @@ table.results { border-collapse: collapse; font-size: 20px; font-variant-numeric
   .touch .t-pause, .touch .t-reset { top: var(--top, 6px); width: 36px; height: 36px; }
   .touch { --low: max(8px, var(--sb)); } .is-touch .item { bottom: max(8px, var(--sb)); }
   .round .touch .stick { width: 100px; height: 100px; margin: -50px 0 0 -50px; top: calc(100% - var(--low) - 50px); }
-  .menu { padding-top: 8px; padding-bottom: 8px; } .menu .bottom { gap: 8px; } .menu h1 { font-size: 34px; } .map { height: 60px; } .map svg { inset: 4px 8px 25px auto; height: calc(100% - 29px); }
-  .menu .btn, .menu .btn.main { padding: 9px 16px; font-size: 15px; }
-  .pause h2 { display: none; } .pause { gap: 9px; padding-top: 58px; } .pause .btn, .pause .btn.main { padding: 9px 13px; font-size: 14px; } .pause .seg button { padding: 6px 11px; font-size: 14px; }
+  .menu { padding-top: 8px; padding-bottom: 8px; } .menu h1 { font-size: 34px; } .map { height: 60px; } .map svg { inset: 4px 8px 25px auto; height: calc(100% - 29px); }
+  .menu nav .btn, .menu nav .btn.main { padding: 10px 18px; font-size: 15px; }
+  .pause h2 { display: none; } .pause { gap: 9px; padding-top: 58px; } .pause .btn, .pause .btn.main { padding: 9px 13px; font-size: 14px; }
 }
 .is-touch .count { font-size: clamp(90px, 34cqh, 190px); }
 @media (prefers-reduced-motion: reduce) {

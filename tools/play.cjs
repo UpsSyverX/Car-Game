@@ -1,5 +1,5 @@
 // Plays a whole race in the real game loop with real key events, from the menu to the results screen.
-// MAP=snow chooses another track.
+// MAP=snow (canyon, snow, jungle or circuit) chooses another track.
 // node tools/play.cjs <outDir> [preset] [WxH] [drawEvery]
 const { chromium } = require('playwright');
 const { spawn } = require('node:child_process');
@@ -18,7 +18,7 @@ const [w, h] = size.split('x').map(Number);
     await p.waitForFunction(() => window.game, null, { timeout: 90000 });
     await p.evaluate((q) => window.game.setQuality(q), preset);
     if (process.env.MAP) await p.evaluate((m) => { game.setRules({ ...game.rules, map: m }); }, process.env.MAP); await p.waitForFunction(() => document.querySelector('.loading').hidden && game.world.def.id === game.rules.map, null, { timeout: 60000 });
-    await p.click('.menu .btn.main');
+    await p.click('.menu .btn.main'); await p.click('.go .btn');
     // The page steps its own frames at 60 Hz and draws one in `every`; keys go through the real input code.
     const t0 = Date.now(); let last = -99;
     for (;;) {

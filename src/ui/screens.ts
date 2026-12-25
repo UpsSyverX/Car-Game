@@ -17,7 +17,7 @@ export interface Actions {
   view(which: Panel | null): void;
   createGroup(): void; joinGroup(code: string): void; leaveGroup(): void; startGroup(): void; backToGroup(): void;
 }
-export type Panel = 'garage' | 'rules' | 'settings' | 'friends';
+export type Panel = 'setup' | 'settings' | 'friends';
 type Screen = 'menu' | 'pause' | 'results' | Panel;
 
 const MODES: [QualityMode, string][] = [['auto', 'Auto'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High']];
@@ -56,7 +56,6 @@ function mapCards(pick: (id: MapId) => void) {
   return { root: el('div.maps', { role: 'group', 'aria-label': 'Track' }, ...btns), set: (id: MapId) => btns.forEach((b, i) => b.setAttribute('aria-pressed', String(MAPS[i].id === id))), enable: (on: boolean) => btns.forEach((b) => { b.disabled = !on; }) };
 }
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
-export const describe = (r: Rules) => `${plural(r.laps, 'lap', 'laps')}, ${r.top} km/h, ${r.rivals ? plural(r.rivals, 'rival', 'rivals') : 'no rivals'}${r.items ? '' : ', no items'}`;
 
 /** Laps, top speed and computer cars. */
 function rulesForm(change: (r: Rules) => void) {
@@ -81,40 +80,42 @@ export class Screens {
   private readonly title = el('h2');
   private readonly line = el('p');
   private readonly again: HTMLElement; private readonly toGroup: HTMLElement; private readonly toMenu: HTMLElement; private readonly restart: HTMLElement; private readonly pauseTitle = el('h2', {}, 'Paused');
-  private readonly cards; private readonly soloRules; private readonly summary;
+  private readonly cards; private readonly soloRules; private readonly myCar: HTMLElement;
   private readonly paints; private readonly names: HTMLInputElement[] = []; private readonly groupName: HTMLElement;
   private readonly friendsBody = el('div.stack');
   private readonly groupCards; private readonly groupRules; private readonly groupFlags;
   private look: Look = { name: '', paint: 0, flag: 0 };
   private rules!: Rules;
   private open: Screen | null = null;
+  /** Where Back leads: the start page, or the pause screen when the settings were opened from there. */
+  private from: Screen = 'menu';
   readonly el: Record<Screen, HTMLElement>;
   readonly loading = el('div.loading', { hidden: true, role: 'status' }, 'Loading');
   readonly root: HTMLElement[];
 
-  constructor(private readonly on: Actions, muted: boolean) {
+  constructor(private readonly on: Actions, muted: boolean, lab: boolean) {
     const btn = (t: string, f: () => void, cls = '') => el<'button'>('button.btn' + cls, { type: 'button', onclick: f }, t);
     const mute = () => { const b = btn('', () => this.setMuted(on.mute())); this.mutes.push(b); return b; };
     const quality = () => { const p = qualityPicker(on.quality); this.quals.push(p); return field('Graphics', p.root); };
     const stick = () => { const p = picker('Touch steering', STICKS, on.stick); this.sticks.push(p); const f = field('Steering', p.root); f.classList.add('touch-only'); return f; };
     const flags = () => { const f = swatches('Flag', FLAGS, (i) => this.setLook({ ...this.look, flag: i }, true)); this.flagSets.push(f); return f; };
-    const panel = (title: string, ...kids: Node[]) => el('section.screen.panel', { hidden: true, 'aria-label': title }, el('header', {}, el('h2', {}, title), btn('Done', () => this.show('menu'), '.quiet')), ...kids);
+    const panel = (title: string, ...kids: Node[]) => el('section.screen.panel', { hidden: true, 'aria-label': title }, el('header', {}, el('h2', {}, title), btn('Back', () => this.back(), '.quiet')), ...kids);
     const key = (k: string, t: string) => [el('b', {}, k), el('span', {}, t)];
 
     this.cards = mapCards((id) => on.rules({ ...this.rules, map: id }));
-    this.summary = btn('', () => this.show('rules'), '.quiet.summary');
     const menu = el('section.screen.menu', { 'aria-label': 'Start page' },
       el('div.turn-hint', {}, 'Turn your phone sideways'),
-      el('header', {}, el('h1', {}, 'SCRAPDASH'), el('nav', {}, btn('Garage', () => this.show('garage'), '.quiet'), btn('Settings', () => this.show('settings'), '.quiet'))),
-      el('div.bottom', {}, this.cards.root, el('div.row', {}, btn('Race', on.race, '.main'), btn('Play with friends', () => this.show('friends')), this.summary)));
+      el('h1', {}, 'SCRAPDASH'),
+      el('nav', {}, btn('Play', () => this.show('setup'), '.main'), btn('Play with friends', () => this.show('friends')), btn('Settings', () => this.show('settings'))));
 
     this.paints = swatches('Paint', PAINTS, (i) => this.setLook({ ...this.look, paint: i }, true));
     const nameBox = (id: string) => { const n: HTMLInputElement = el<'input'>('input', { type: 'text', maxlength: '16', id, autocomplete: 'off', placeholder: 'Driver', oninput: () => { this.look = { ...this.look, name: n.value.trim().slice(0, 16) }; on.look(this.look); } }); this.names.push(n); return n; };
-    const garage = panel('Garage', field('Paint', this.paints.root), field('Flag', flags().root), el('div.field', {}, el('label.label', { for: 'driver-name' }, 'Name for friends'), nameBox('driver-name')));
+    this.myCar = el('div.stack', {}, field('Paint', this.paints.root), field('Flag', flags().root), el('div.field', {}, el('label.label', { for: 'driver-name' }, 'Name for friends'), nameBox('driver-name')));
     this.soloRules = rulesForm(on.rules);
-    const rules = panel('Race settings', ...this.soloRules.nodes);
-    const settings = panel('Settings', quality(), stick(), el('div.row', {}, mute(), btn('Graphics Lab', on.lab), btn('Demo mode', on.demo)),
-      el('div.keys', {}, ...key('W A S D or arrows', 'Drive'), ...key('Space', 'Drift, fills nitro'), ...key('Shift', 'Nitro'), ...key('E', 'Use item'), ...key('R', 'Back on the road'), ...key('Esc', 'Pause'), ...key('G', 'Graphics Lab')));
+    const setup = panel('New race', field('Track', this.cards.root), ...this.soloRules.nodes, el('div.go', {}, btn('Start', on.race, '.main')));
+    setup.classList.add('wide', 'setup');
+    const settings = panel('Settings', quality(), field('Sound', mute()), stick(), this.myCar, ...(lab ? [el('div.row', {}, btn('Graphics Lab', on.lab), btn('Demo mode', on.demo))] : []),
+      el('div.keys', {}, ...key('W A S D or arrows', 'Drive'), ...key('Space', 'Drift, fills nitro'), ...key('Shift', 'Nitro'), ...key('E', 'Use item'), ...key('R', 'Back on the road'), ...key('Esc', 'Pause'), ...key('M', 'Sound on or off')));
     this.groupCards = mapCards((id) => on.rules({ ...this.rules, map: id }));
     this.groupRules = rulesForm(on.rules);
     this.groupFlags = flags();
@@ -124,12 +125,12 @@ export class Screens {
 
     this.restart = btn('Restart race', on.restart);
     const pause = el('section.screen.pause', { hidden: true, 'aria-label': 'Paused' }, this.pauseTitle,
-      el('div.row', {}, btn('Resume', on.resume, '.main'), this.restart, btn('Graphics Lab', on.lab), mute(), btn('Quit to menu', on.quit)), quality(), stick());
+      el('div.row', {}, btn('Resume', on.resume, '.main'), this.restart, btn('Settings', () => this.show('settings')), btn('Quit to menu', on.quit)));
     this.again = btn('Race again', on.restart, '.main'); this.toGroup = btn('Back to group', on.backToGroup, '.main'); this.toMenu = btn('Main menu', on.quit);
     const results = el('section.screen.results', { hidden: true, 'aria-label': 'Results' }, this.title, this.line,
       el('table.results', {}, el('thead', {}, el('tr', {}, ...['', 'Driver', 'Best lap'].map((t) => el('th', {}, t)), el('th.n', {}, 'Time'))), this.body),
       el('div.row', {}, this.again, this.toGroup, this.toMenu));
-    this.el = { menu, garage, rules, settings, friends, pause, results };
+    this.el = { menu, setup, settings, friends, pause, results };
     this.root = [...Object.values(this.el), this.loading];
     this.setMuted(muted);
     this.setShared(false);
@@ -138,7 +139,7 @@ export class Screens {
   setMuted(m: boolean) { for (const b of this.mutes) b.textContent = m ? 'Sound is off' : 'Sound is on'; }
   setQuality(m: QualityMode) { for (const p of this.quals) p.set(m); }
   setStick(m: StickMode) { for (const p of this.sticks) p.set(m); }
-  setRules(r: Rules) { this.rules = r; this.cards.set(r.map); this.soloRules.set(r); this.summary.textContent = describe(r); this.groupCards.set(r.map); this.groupRules.set(r); }
+  setRules(r: Rules) { this.rules = r; this.cards.set(r.map); this.soloRules.set(r); this.groupCards.set(r.map); this.groupRules.set(r); }
   setLook(l: Look, tell = false) {
     this.look = l;
     this.paints.set(l.paint); for (const f of this.flagSets) f.set(l.flag);
@@ -147,13 +148,17 @@ export class Screens {
   }
 
   get current() { return this.open; }
+  back() { this.show(this.from); }
   show(which: Screen | null) {
     const was = this.open;
+    if (which === 'menu' || which === 'pause') this.from = which;
+    // Paint and flag are chosen before a race, not during one.
+    this.myCar.hidden = this.from === 'pause';
     this.open = which;
     for (const k in this.el) this.el[k as Screen].hidden = k !== which;
     if (which) (this.el[which].querySelector<HTMLButtonElement>('.main:not([hidden])') ?? this.el[which].querySelector<HTMLButtonElement>('header button'))?.focus({ preventScroll: true });
     else (document.activeElement as HTMLElement | null)?.blur?.();
-    if (which === 'garage' || which === 'rules' || which === 'settings' || which === 'friends') this.on.view(which);
+    if (which === 'setup' || which === 'settings' || which === 'friends') this.on.view(which);
     else if (was && which === 'menu') this.on.view(null);
   }
   /** Pause means something else when others keep driving. */

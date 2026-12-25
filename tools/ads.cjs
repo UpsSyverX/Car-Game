@@ -29,7 +29,7 @@ let bad = 0; const ok = (n, v, x = '') => { if (!v) bad++; console.log(v ? 'ok  
     const real = site === 'playgama' && process.env.BRIDGE, { p, out } = await open(site, real ? fs.readFileSync(process.env.BRIDGE, 'utf8') : FAKE[site]);
     if (site === 'plain') { ok('plain: loads nothing from elsewhere', out.length === 0, out.join()); await p.close(); continue; }
     await p.waitForFunction(() => game.ads.works, null, { timeout: 9000 });
-    await p.click('.menu .btn.main'); await p.waitForFunction(() => game.mode === 'countdown'); const first = real ? 0 : await p.evaluate(() => log.filter((x) => x === 'ad').length);
+    await p.click('.menu .btn.main'); await p.click('.go .btn'); await p.waitForFunction(() => game.mode === 'countdown'); const first = real ? 0 : await p.evaluate(() => log.filter((x) => x === 'ad').length);
     await p.evaluate(() => { go(300); end(); });
     await p.click('text=Race again');
     if (real) { await p.waitForFunction(() => game.mode === 'countdown', null, { timeout: 9000 }); ok('playgama: its real script runs and the race goes on', true); await p.close(); continue; }
@@ -41,7 +41,7 @@ let bad = 0; const ok = (n, v, x = '') => { if (!v) bad++; console.log(v ? 'ok  
     const log = await p.evaluate(() => window.log), ads = log.filter((x) => x === 'ad').length;
     ok(`${site}: none before the first race, one after it, not another at once, game stands still`, first === 0 && ads === 1 && stands === 'finished', [...new Set(log)].join(', '));
     await p.close();
-    const dead = await open(site, ''); await dead.p.click('.menu .btn.main'); await dead.p.waitForFunction(() => game.mode === 'countdown'); await dead.p.evaluate(() => { go(300); end(); }); await dead.p.click('text=Race again'); await dead.p.waitForFunction(() => game.mode === 'countdown', null, { timeout: 7000 });
+    const dead = await open(site, ''); await dead.p.click('.menu .btn.main'); await dead.p.click('.go .btn'); await dead.p.waitForFunction(() => game.mode === 'countdown'); await dead.p.evaluate(() => { go(300); end(); }); await dead.p.click('text=Race again'); await dead.p.waitForFunction(() => game.mode === 'countdown', null, { timeout: 7000 });
     ok(`${site}: plays on with an ad blocker`, true); await dead.p.close();
   } catch (e) { ok(site, false, e.message.slice(0, 300)); }
   await b.close(); srv.close(); console.log(bad ? `${bad} problems` : 'all good');

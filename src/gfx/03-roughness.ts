@@ -35,12 +35,13 @@ export function bakeEnvironment(renderer: WebGLRenderer): Texture {
     varying vec3 vDir; uniform sampler2D uNoise;
     ${ENVIRONMENT_GLSL}
     void main() { gl_FragColor = vec4(environment(normalize(vDir)), 1.0); }`, { side: BackSide, vertexShader: 'varying vec3 vDir; void main() { vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }' });
-  scene.add(new Mesh(new SphereGeometry(10, 48, 24), mat));
+  const ball = new SphereGeometry(10, 48, 24);
+  scene.add(new Mesh(ball, mat));
   U.uTime.value = 0;
   const pmrem = new PMREMGenerator(renderer);
   const rt = pmrem.fromScene(scene, 0.01), env = rt.texture;
   envRT = rt;
-  pmrem.dispose(); mat.dispose();
+  pmrem.dispose(); mat.dispose(); ball.dispose();
   return env;
 }
 

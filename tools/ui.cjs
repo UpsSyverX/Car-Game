@@ -1,7 +1,7 @@
 // Drives the interface with real input: node tools/ui.cjs <outDir> [lab|touch|zoom|presets]. Needs PORT of a running dev server.
 const { chromium, devices } = require('playwright');
 const [, , out = 'shots', only = 'lab,touch,zoom,presets'] = process.argv;
-const url = `http://localhost:${process.env.PORT || 5173}/?manual`;
+const url = `http://localhost:${process.env.PORT || 5173}/?manual&lab`;
 let bad = 0;
 const ok = (name, v, extra = '') => { if (!v) bad++; console.log(v ? 'ok  ' : 'FAIL', name, extra); };
 const args = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'];
@@ -17,7 +17,7 @@ const tests = {
   async lab(b) {
     const p = await open(b, { viewport: { width: 1120, height: 630 } });
     await p.evaluate(() => game.setQuality('medium'));
-    await p.click('.menu .btn.main'); await frames(p, 300);
+    await p.click('.menu .btn.main'); await p.click('.go .btn'); await frames(p, 300);
     await p.keyboard.press('g');
     ok('G opens the lab', await p.isVisible('.lab'));
     ok('11 switches', (await p.locator('.tog').count()) === 11);
@@ -59,7 +59,7 @@ const tests = {
       await p.evaluate(() => game.setQuality('low')); await frames(p, 2);
       ok(name + ': no sound before a tap', await p.evaluate(() => !game.audio.running));
       await p.screenshot({ path: `${out}/phone_${name}_menu.png` });
-      await p.tap('.menu .btn.main'); await p.waitForTimeout(150);
+      await p.tap('.menu .btn.main'); await p.tap('.go .btn'); await p.waitForTimeout(150);
       ok(name + ': sound runs after the tap', await p.evaluate(() => game.audio.running));
       ok(name + ': on its side', (await p.evaluate(() => document.querySelector('#app').classList.contains('turned'))) === up);
       ok(name + ': canvas fills the long side', await p.evaluate(() => Math.abs(game.chase.camera.aspect - Math.max(innerWidth, innerHeight) / Math.min(innerWidth, innerHeight)) < 0.01));
@@ -84,7 +84,7 @@ const tests = {
       r = await hold(0, 36, 5); ok(name + ': round, down = brake', r.brake === 1 && r.gas === 0);
       r = await hold(0, 36, 260); ok(name + ': round, still down = reverse', r.v < -2, r.v.toFixed(1) + ' m/s');
       await touch('touchEnd', []); await frames(p, 2); r = await read(); ok(name + ': release', !r.steer && !r.gas && !r.brake);
-      await p.tap('.t-pause'); await p.tap('text=Slider, auto gas >> visible=true'); await p.tap('text=Resume'); await frames(p, 60);
+      await p.tap('.t-pause'); await p.tap('.pause >> text=Settings'); await p.tap('text=Slider, auto gas >> visible=true'); await p.tap('text=Back >> visible=true'); await p.tap('text=Resume'); await frames(p, 60);
       ok(name + ': slider picked and saved', await p.evaluate(() => game.input.touch.mode === 'slider' && localStorage.getItem('scrapdash.stick') === 'slider'));
       ok(name + ': slider accelerates by itself', (await read()).gas === 1);
       await touch('touchStart', [P(0, 0)]); await touch('touchStart', [P(0, 0), D]); await touch('touchMove', [P(50, 0), D]); await settle(); await frames(p, 6); r = await read();
@@ -96,7 +96,7 @@ const tests = {
       ok(name + ': all on screen', boxes.every((a) => a[1] >= 0 && a[2] >= 0 && a[3] <= w && a[4] <= h));
       await p.tap('.t-pause'); ok(name + ': pause', await p.isVisible('text=Resume')); await frames(p, 1);
       await p.screenshot({ path: `${out}/phone_${name}_pause.png` });
-      await p.tap('text=Graphics Lab >> visible=true'); await frames(p, 1);
+      await p.tap('.pause >> text=Settings'); await p.tap('text=Graphics Lab >> visible=true'); await frames(p, 1);
       await p.screenshot({ path: `${out}/phone_${name}_lab.png` });
       await p.context().close();
     }

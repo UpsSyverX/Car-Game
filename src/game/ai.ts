@@ -12,6 +12,8 @@ export class Driver {
   private goal = 0;
   private stuck = 0;
   private reverse = 0;
+  /** Backed out once already without getting away since. */
+  private tried = false;
   private think = 0;
   private nitroHold = 0;
   private readonly p = new Vector3();
@@ -22,7 +24,7 @@ export class Driver {
 
   constructor(readonly car: Car, readonly skill: Skill, private readonly track: Track, private readonly rocks: Rock[]) {}
 
-  reset(lane = 0) { this.lane = this.goal = lane; this.stuck = this.reverse = this.nitroHold = this.markTime = 0; this.mark = -1e6; this.wantsReset = false; }
+  reset(lane = 0) { this.lane = this.goal = lane; this.stuck = this.reverse = this.nitroHold = this.markTime = 0; this.mark = -1e6; this.wantsReset = this.tried = false; }
 
   step(dt: number, cars: readonly Car[], time: number) {
     const { car, track, skill } = this, c = car.controls, i = car.track.i, n = track.n;
@@ -68,9 +70,9 @@ export class Driver {
       c.throttle = 0; c.brake = 1; c.steer = -c.steer; c.nitro = c.drift = false;
     } else if (car.speed < 2.5) {
       this.stuck += dt;
-      if (this.stuck > 1.6 && this.stuck < 1.7) { this.reverse = 1.1; this.stuck = 1.8; }
+      if (this.stuck > 1.6 && this.stuck < 1.7) { if (this.tried) this.wantsReset = true; else { this.tried = true; this.reverse = 1.1; } this.stuck = 1.8; }
       if (this.stuck > 4.5) { this.wantsReset = true; this.stuck = 0; }
-    } else if (car.speed > 6) this.stuck = 0;
+    } else if (car.speed > 6) { this.stuck = 0; if (car.speed > 14) this.tried = false; }
   }
 
   /** Choose a lane: hold the line, dodge rocks, pass slower cars on the side with room. */

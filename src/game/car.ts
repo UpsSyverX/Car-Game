@@ -15,6 +15,8 @@ const DAMPER = 2 * 0.34 * Math.sqrt(SPRING);
 /** Normal top speed, m/s (187 km/h), and what nitro makes of it. */
 export const TOP_SPEED = 52;
 const NITRO = 1.31;
+/** Fastest climb a car leaves the ground with, m/s: about 3 m high. Steep banks would throw it far higher. */
+const HOP = 11;
 /** Length of a spin after driving into something, seconds. */
 const SPIN = 1.05;
 
@@ -195,6 +197,7 @@ export class Car {
       this.airTime = 0;
     }
     this.vel.y += (lift - GRAVITY) * dt;
+    if (!contacts) this.vel.y = Math.min(this.vel.y, HOP);
     if (deepest > 0.75) { this.pos.y += deepest - 0.75; this.vel.y = Math.max(this.vel.y, 0); }
 
     // Weight transfer is what makes it feel heavy.
