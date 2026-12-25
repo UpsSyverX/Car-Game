@@ -8,11 +8,11 @@ Stand 25.12.2026. Die Bedingungen stammen aus einer Websuche, nicht aus einem Ve
 
 1. itch.io, Game Jolt (fertiges Paket, ohne Werbung)
 2. Y8, GamePix (erlauben KI-Spiele laut Websuche), CrazyGames (Testphase ohne Werbetechnik)
-3. Entscheiden: Poki (will meist als einzige Webseite das Spiel) ODER die übrigen
-4. Kongregate, Playgama, Lagged, GameMonetize
+3. Wavedash, Kongregate, CoolGames
+4. Playgama, Lagged, GameMonetize
 5. GameDistribution zuletzt: verteilt weit, und die Fassung muss überall gleich sein
 
-## Mit Werbeeinnahmen
+## Mit Einnahmen
 
 | Seite | Anteil für uns | Zu klären |
 |---|---|---|
@@ -24,14 +24,14 @@ Stand 25.12.2026. Die Bedingungen stammen aus einer Websuche, nicht aus einem Ve
 | Lagged | 50 % | Google AdSense, vielleicht nur mit Einladung, lagged.dev |
 | GameMonetize | 45 % | eigenes SDK |
 | GameDistribution | 33 % netto | Auszahlung ab 100 Euro, eigenes SDK |
-| Poki | wird verhandelt | sehr wählerisch, KI-Einsatz offenlegen |
-| Yandex Games | unklar | Auszahlung in die Schweiz klären |
+| CoolGames | Beteiligung oder fester Betrag, wird verhandelt | Bewerbung per Formular, coolgames.com |
+| Wavedash | Anteil am Creator Fund nach Spielzeit, keine Werbung | Auszahlung über Stripe, docs.wavedash.com/publishing/creator-fund, KI-Regeln klären |
 
 ## Ohne Werbeeinnahmen
 
 itch.io (Spenden), Game Jolt, Armor Games (Bewerbung), Addicting Games (Bewerbung, Vorschaubild 720x468), JoltArcade (nimmt KI-Spiele ausdrücklich)
 
-Nicht: Newgrounds (keine Spiele, die per KI-Anweisung entstanden sind).
+Nicht: Newgrounds (keine Spiele, die per KI-Anweisung entstanden sind). Poki und Yandex Games (vom Besitzer gestrichen). Gamealia und PlayKovo (zahlten laut Websuche noch nichts aus). Famobi (verlangt einen Nachweis der Steuerregistrierung, ein Entwickler berichtet von nicht ausgezahltem Geld).
 
 ## Macht der Besitzer selbst
 
