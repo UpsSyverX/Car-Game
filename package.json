@@ -9,6 +9,7 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "play": "node server/serve.mjs",
+    "pack": "tsc --noEmit && node tools/pack.mjs",
     "site": "tsc --noEmit && node tools/site.mjs"
   },
   "dependencies": {
